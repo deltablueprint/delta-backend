@@ -6,13 +6,16 @@ import { prisma } from '../src/db.js';
 import { MemoryMailer } from '../src/lib/mailer.js';
 import { hashPassword } from '../src/lib/passwords.js';
 import { responseValidator, toFieldErrors } from '../src/lib/validation.js';
+import { fakeVideoProvider } from '../src/lib/video/index.js';
 
 export const PASSWORD = 'correct-horse-battery';
 
 export async function setupApp() {
   const mailer = new MemoryMailer();
-  const app = await buildApp({ logger: false, mailer });
-  return { app, mailer };
+  // Bunny Stream in het geheugen: `bunny.videos` is wat Bunny zou bewaren.
+  const { provider: video, api: bunny } = fakeVideoProvider();
+  const app = await buildApp({ logger: false, mailer, video });
+  return { app, mailer, video, bunny };
 }
 
 export async function resetDb() {

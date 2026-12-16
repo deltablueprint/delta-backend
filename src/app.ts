@@ -21,10 +21,14 @@ import { programRoutes } from './routes/programs.js';
 import { authPlugin } from './lib/auth.js';
 import { LogMailer, type Mailer } from './lib/mailer.js';
 import { problem } from './lib/problem.js';
+import { videoProviderFromConfig, type VideoProvider } from './lib/video/index.js';
+import { videoWebhookRoutes } from './routes/video-webhooks.js';
+import { adminVideoRoutes } from './routes/admin-videos.js';
 
-export async function buildApp(opts: { logger?: boolean; mailer?: Mailer } = {}) {
+export async function buildApp(opts: { logger?: boolean; mailer?: Mailer; video?: VideoProvider | null } = {}) {
   const app = Fastify({ logger: opts.logger ?? { level: config.logLevel }, trustProxy: true });
   app.decorate('mailer', opts.mailer ?? new LogMailer(app.log));
+  app.decorate('video', opts.video !== undefined ? opts.video : videoProviderFromConfig());
 
   // Alle fouten als application/problem+json, zoals het contract belooft.
   app.setErrorHandler((err: { statusCode?: number; message: string }, request, reply) => {
@@ -55,6 +59,8 @@ export async function buildApp(opts: { logger?: boolean; mailer?: Mailer } = {})
       await v1.register(meRoutes);
       await v1.register(adminUserRoutes);
       await v1.register(adminContentRoutes);
+      await v1.register(adminVideoRoutes);
+      await v1.register(videoWebhookRoutes);
       await v1.register(adminEnrollmentRoutes);
       await v1.register(myEnrollmentRoutes);
       await v1.register(learningRoutes);

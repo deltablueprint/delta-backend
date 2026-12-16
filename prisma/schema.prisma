@@ -71,6 +71,14 @@ enum AssetType {
   spreadsheet
 }
 
+// Verwerking van een video die via de backend bij de videoprovider geüpload wordt.
+enum VideoProcessingStatus {
+  uploading
+  processing
+  ready
+  failed
+}
+
 enum ProductType {
   one_time
   subscription
@@ -291,19 +299,23 @@ model Lesson {
 }
 
 model Asset {
-  id               String             @id @default(uuid()) @db.Uuid
-  name             String
-  type             AssetType
-  storage_url      String?
-  provider         String?
-  provider_id      String?
-  duration_seconds Int?
-  transcript       String?
-  created_at       DateTime           @default(now())
-  updated_at       DateTime           @updatedAt
-  lessons          Lesson[]
-  attachments      LessonAttachment[]
+  id                String                 @id @default(uuid()) @db.Uuid
+  name              String
+  type              AssetType
+  storage_url       String?
+  provider          String?
+  provider_id       String?
+  duration_seconds  Int?
+  transcript        String?
+  // Niet in het oorspronkelijke datamodel: enkel gezet voor video's die via POST /admin/assets/video-upload
+  // binnenkomen; de webhook van de provider werkt het bij. Leeg = extern beheerd, telt als klaar.
+  processing_status VideoProcessingStatus?
+  created_at        DateTime               @default(now())
+  updated_at        DateTime               @updatedAt
+  lessons           Lesson[]
+  attachments       LessonAttachment[]
 
+  @@index([provider, provider_id])
   @@map("assets")
 }
 
