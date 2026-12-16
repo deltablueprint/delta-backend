@@ -128,7 +128,13 @@ describe('GET /lessons/{id}', () => {
       },
     });
     const res = expectContract(await get(`/lessons/${lesson.id}`), 'getLesson', 200);
-    expect(res.video).toEqual({ playback_url: 'https://player.vimeo.com/video/912345678', duration_seconds: 480, transcript: 'Hallo' });
+    expect(res.video).toEqual({
+      playback_url: 'https://player.vimeo.com/video/912345678',
+      playback_type: 'embed',
+      expires_at: null,
+      duration_seconds: 480,
+      transcript: 'Hallo',
+    });
     expect(res.attachments).toEqual([{ name: 'Samenvatting.pdf', url: 'https://cdn.example.com/s.pdf', type: 'pdf' }]);
     expect(res.next_lesson_id).toBeNull();
     expect(res.course_id).toBe(course.id);
