@@ -19,16 +19,19 @@ describe('app', async () => {
   });
 
   it('geeft 501 als problem+json voor wat nog niet gebouwd is', async () => {
-    const res = await app.inject({ method: 'GET', url: '/v1/me/dashboard' });
+    const res = await app.inject({ method: 'GET', url: '/v1/products' });
     expect(res.statusCode).toBe(501);
     expect(res.headers['content-type']).toContain('application/problem+json');
-    expect(res.json()).toMatchObject({ status: 501, operation_id: 'getMyDashboard' });
+    expect(res.json()).toMatchObject({ status: 501, operation_id: 'listProducts' });
   });
 
   it('vraagt login voor elk gebouwd endpoint dat in het contract login vraagt', async () => {
     const publicOps = new Set(
       Object.values(contract.paths).flatMap((item) =>
-        Object.values(item).filter((op: any) => Array.isArray(op?.security) && op.security.length === 0).map((op) => op.operationId),
+        Object.values(item)
+          // Publiek: security leeg, of met een lege variant ({}), zoals de catalogus (met en zonder login).
+          .filter((op: any) => Array.isArray(op?.security) && (op.security.length === 0 || op.security.some((s: object) => Object.keys(s).length === 0)))
+          .map((op) => op.operationId),
       ),
     );
     let checked = 0;

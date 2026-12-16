@@ -186,14 +186,15 @@ model PasswordToken {
 }
 
 model InvestorProfile {
-  id          String            @id @default(uuid()) @db.Uuid
-  code        String            @unique
+  id          String                  @id @default(uuid()) @db.Uuid
+  code        String                  @unique
   name        String
   description String
-  created_at  DateTime          @default(now())
-  updated_at  DateTime          @updatedAt
+  created_at  DateTime                @default(now())
+  updated_at  DateTime                @updatedAt
   users       UserProfile[]
   programs    LearningProgram[]
+  courses     CourseInvestorProfile[]
 
   @@map("investor_profiles")
 }
@@ -242,9 +243,10 @@ model Course {
   created_at        DateTime        @default(now())
   updated_at        DateTime        @updatedAt
 
-  modules         Module[]
-  program_items   ProgramItem[]
-  course_progress CourseProgress[]
+  modules           Module[]
+  program_items     ProgramItem[]
+  course_progress   CourseProgress[]
+  investor_profiles CourseInvestorProfile[]
 
   @@map("courses")
 }
@@ -265,28 +267,29 @@ model Module {
 }
 
 model Lesson {
-  id               String           @id @default(uuid()) @db.Uuid
-  module_id        String           @db.Uuid
+  id               String             @id @default(uuid()) @db.Uuid
+  module_id        String             @db.Uuid
   title            String
   type             LessonType
   position         Int
-  duration_minutes Int              @default(0)
-  is_preview       Boolean          @default(false)
+  duration_minutes Int                @default(0)
+  is_preview       Boolean            @default(false)
   body             String?
-  asset_id         String?          @db.Uuid
+  asset_id         String?            @db.Uuid
   tool_code        String?
-  created_at       DateTime         @default(now())
-  updated_at       DateTime         @updatedAt
-  module           Module           @relation(fields: [module_id], references: [id], onDelete: Cascade)
-  asset            Asset?           @relation(fields: [asset_id], references: [id])
+  created_at       DateTime           @default(now())
+  updated_at       DateTime           @updatedAt
+  module           Module             @relation(fields: [module_id], references: [id], onDelete: Cascade)
+  asset            Asset?             @relation(fields: [asset_id], references: [id])
   progress         LessonProgress[]
+  attachments      LessonAttachment[]
 
   @@index([module_id, position])
   @@map("lessons")
 }
 
 model Asset {
-  id               String    @id @default(uuid()) @db.Uuid
+  id               String             @id @default(uuid()) @db.Uuid
   name             String
   type             AssetType
   storage_url      String?
@@ -294,11 +297,38 @@ model Asset {
   provider_id      String?
   duration_seconds Int?
   transcript       String?
-  created_at       DateTime  @default(now())
-  updated_at       DateTime  @updatedAt
+  created_at       DateTime           @default(now())
+  updated_at       DateTime           @updatedAt
   lessons          Lesson[]
+  attachments      LessonAttachment[]
 
   @@map("assets")
+}
+
+// Bijlagen bij een les (pdf's, spreadsheets), in volgorde. Staat niet als aparte tabel
+// in het datamodel, maar het contract (AdminLesson.attachment_asset_ids) vraagt het.
+model LessonAttachment {
+  lesson_id String @db.Uuid
+  asset_id  String @db.Uuid
+  position  Int
+  lesson    Lesson @relation(fields: [lesson_id], references: [id], onDelete: Cascade)
+  asset     Asset  @relation(fields: [asset_id], references: [id])
+
+  @@id([lesson_id, asset_id])
+  @@index([asset_id])
+  @@map("lesson_attachments")
+}
+
+// Voor welke beleggersprofielen een cursus aanbevolen is (AdminCourse.investor_profile_ids).
+model CourseInvestorProfile {
+  course_id           String          @db.Uuid
+  investor_profile_id String          @db.Uuid
+  course              Course          @relation(fields: [course_id], references: [id], onDelete: Cascade)
+  investor_profile    InvestorProfile @relation(fields: [investor_profile_id], references: [id], onDelete: Cascade)
+
+  @@id([course_id, investor_profile_id])
+  @@index([investor_profile_id])
+  @@map("course_investor_profiles")
 }
 
 model LearningProgram {
