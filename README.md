@@ -1,0 +1,168 @@
+# Delta Blueprint backend
+
+Backend en API-contract voor het Delta Blueprint leerplatform: de cursistenomgeving en het beheerpaneel.
+
+**`openapi.yaml` is de afspraak tussen backend en frontend.** Alles wat de frontend van de backend verwacht, staat daarin. De frontend kan er vandaag al tegen bouwen met een mock server, ook als de backend dat endpoint nog niet heeft.
+
+| Wat | Waar |
+| --- | --- |
+| Contract | [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1) |
+| Leesbare documentatie | `/docs` op een draaiende backend, of plak het bestand in [editor.swagger.io](https://editor.swagger.io) |
+| Datamodel (MVP-tabellen) | [`prisma/schema.prisma`](prisma/schema.prisma) |
+| Productie (voorstel) | `https://api.deltablueprint.nl/v1` |
+
+---
+
+## Voor de frontend (Pieter)
+
+### 1. Mock server: bouwen zonder backend
+
+[Prism](https://github.com/stoplightio/prism) leest `openapi.yaml` en geeft voor elk endpoint een geldig antwoord terug, met de voorbeelden uit het contract (Lotte Peeters, "ETF's van nul tot portefeuille", ...).
+
+```bash
+# Zonder deze repo te installeren, rechtstreeks van GitHub:
+npx @stoplight/prism-cli mock https://raw.githubusercontent.com/deltablueprint/delta-backend/main/openapi.yaml
+
+# Of in deze repo:
+npm install
+npm run mock            # http://localhost:4010
+
+# Of met Docker:
+docker compose up mock  # http://localhost:4010
+```
+
+Handige trucs:
+
+- Prism controleert je verzoeken. Een endpoint met login geeft `401` zonder `Authorization: Bearer <iets>`; met eender welke token werkt het.
+- Een specifieke foutcode forceren: header `Prefer: code=404`.
+- Willekeurige data in plaats van de voorbeelden: `prism mock -d openapi.yaml` of header `Prefer: dynamic=true`.
+- Stel in je frontend één variabele in, bv. `VITE_API_URL`: `http://localhost:4010` voor de mock, `http://localhost:3000/v1` voor de lokale backend, `https://api.deltablueprint.nl/v1` in productie.
+
+### 2. Getypeerde client genereren
+
+Aanbevolen voor een TypeScript-frontend: [`openapi-typescript`](https://openapi-ts.dev) met [`openapi-fetch`](https://openapi-ts.dev/openapi-fetch/). Geen codegenerator om te onderhouden, alleen types; elke call is gecontroleerd tegen het contract.
+
+```bash
+npm i openapi-fetch
+npm i -D openapi-typescript
+npx openapi-typescript https://raw.githubusercontent.com/deltablueprint/delta-backend/main/openapi.yaml -o src/api/schema.d.ts
+```
+
+```ts
+import createClient from 'openapi-fetch';
+import type { paths } from './api/schema';
+
+const api = createClient<paths>({ baseUrl: import.meta.env.VITE_API_URL });
+
+const { data, error } = await api.GET('/catalog/courses/{slug}', {
+  params: { path: { slug: 'etfs-van-nul-tot-portefeuille' } },
+});
+// data is getypeerd als CourseDetail, error als Problem
+```
+
+Liever een volledige client met hooks (React Query, SWR)? [Orval](https://orval.dev) of [Hey API](https://heyapi.dev) lezen hetzelfde bestand. Zet het genereren in een npm-script in de frontend, zodat je na een contractwijziging alleen dat script opnieuw draait.
+
+### 3. Conventies in het contract
+
+- JSON-velden in `snake_case`, zoals in het datamodel. Id's zijn UUID's.
+- Enums zijn Engelse codes (`published`, `active`, `video`); de frontend toont de Nederlandse tekst.
+- Bedragen in eurocent: `price_cents: 29900` is € 299,00.
+- Lijsten in het beheer: `?page=1&page_size=25&sort=-created_at&q=zoekterm`, antwoord `{ data, meta: { page, page_size, total } }`.
+- Fouten zijn `application/problem+json` met `title`, `status` en bij 422 een `errors`-lijst per veld.
+- Login: `POST /auth/login` geeft een `access_token` (15 min) en `refresh_token`. Stuur `Authorization: Bearer <access_token>` mee; bij `401` eerst `POST /auth/refresh`.
+- Endpoints met `x-phase: 2` horen niet bij de MVP, maar het prototype gebruikt ze (bv. opgeslagen berekeningen).
+
+Grofweg per scherm uit de prototypes:
+
+| Scherm | Endpoints |
+| --- | --- |
+| Cursist: dashboard | `GET /me/dashboard` |
+| Cursist: catalogus | `GET /catalog/programs`, `GET /catalog/courses` |
+| Cursist: cursus en lesspeler | `GET /catalog/courses/{slug}`, `GET /lessons/{id}`, `PUT /lessons/{id}/progress` |
+| Cursist: rentes-op-rentes | `GET/POST /me/saved-calculations` |
+| Cursist: mijn profiel | `GET/PATCH /me`, `GET/PUT /me/profile`, `GET/POST /me/consents`, `GET /me/subscription` |
+| Beheer: overzicht | `GET /admin/stats` |
+| Beheer: lijsten en formulieren | `/admin/users`, `/admin/courses`, `/admin/modules`, `/admin/lessons`, `/admin/assets`, `/admin/programs`, `/admin/products`, `/admin/enrollments`, `/admin/course-progress`, `/admin/lesson-progress` |
+
+### 4. Het contract wijzigen
+
+Het contract verandert alleen via een pull request op `openapi.yaml`, en die PR wordt door backend **en** frontend goedgekeurd voor hij gemerged wordt.
+
+1. Maak een branch en pas `openapi.yaml` aan. Mis je een veld of endpoint als frontend: open gerust zelf de PR, of maak een issue.
+2. Draai `npm run lint:api` en `npm run gen:types`.
+3. Open de PR. CI valideert het contract en toont met [oasdiff](https://github.com/oasdiff/oasdiff) of er iets **brekend** is (veld weg, hernoemd of ander type).
+4. Brekend? Spreek eerst af wanneer de frontend mee verandert. Nieuw endpoint of nieuw optioneel veld is altijd veilig.
+5. Na de merge: frontend draait zijn generatiescript opnieuw, backend bouwt het endpoint.
+
+`CODEOWNERS` vraagt automatisch een review voor `openapi.yaml`. Zet daar Pieters GitHub-naam bij zodra hij toegang heeft.
+
+---
+
+## Voor de backend
+
+### Stack en waarom
+
+| Keuze | Waarom |
+| --- | --- |
+| **TypeScript + Node 22** | Zelfde taal als de frontend: types uit het contract gelden aan beide kanten, en Claude schrijft het vlot. |
+| **Fastify** | Snel, klein, goede ondersteuning voor JSON Schema en OpenAPI. |
+| **PostgreSQL** | Relationeel past bij het datamodel (inschrijvingen, voortgang, koppeltabellen); JSON-kolommen voor onboarding en tooldata. Overal te hosten. |
+| **Prisma** | Leesbaar schema dat het datamodel weerspiegelt, plus migraties. |
+| **Contract-first** | `openapi.yaml` wordt met de hand onderhouden; de backend leest het in, genereert er types uit en registreert elk pad. |
+
+Alles is te vervangen; het contract blijft hetzelfde als je bv. naar Python of PHP overstapt.
+
+### Lokaal draaien
+
+```bash
+cp .env.example .env
+docker compose up -d db     # PostgreSQL op localhost:5432
+npm install
+npm run db:deploy           # tabellen aanmaken
+npm run db:seed             # rollen en de drie beleggersprofielen
+npm run dev                 # http://localhost:3000/v1/health en /docs
+```
+
+`npm run check` draait contractvalidatie, typecheck en tests, zoals CI.
+
+### Hoe de code het contract volgt
+
+- `src/generated/api.d.ts` wordt gegenereerd uit `openapi.yaml` (`npm run gen:types`). Routes gebruiken die types, zie `src/routes/catalog.ts`.
+- `src/routes/not-implemented.ts` registreert elk pad uit het contract dat nog geen route heeft, met `501 Nog niet geïmplementeerd`. Een test controleert dat elk pad uit het contract bestaat.
+- Een endpoint bouwen = een route toevoegen in `src/routes/`; de 501 verdwijnt dan vanzelf.
+
+Stand nu: `GET /health` en `GET /investor-profiles` werken, de rest geeft 501. Volgorde voor de MVP: auth en `/me`, catalogus, lessen en voortgang, beheer-CRUD, Stripe.
+
+---
+
+## Online zetten (api.deltablueprint.nl)
+
+Voorstel: frontend op `deltablueprint.nl`, API op het subdomein **`api.deltablueprint.nl`**. De API laat standaard `https://deltablueprint.nl` en `https://www.deltablueprint.nl` toe via CORS (`CORS_ORIGINS`).
+
+De backend is één Docker-image plus een PostgreSQL-database.
+
+1. **Database.** Een beheerde PostgreSQL (16 of nieuwer) bij je hostingprovider, of een container naast de API. Noteer de connection string.
+2. **Image bouwen en starten.**
+   ```bash
+   docker build -t delta-backend .
+   docker run -d --name delta-api -p 3000:3000 \
+     -e DATABASE_URL='postgresql://…' \
+     -e JWT_SECRET="$(openssl rand -base64 48)" \
+     -e CORS_ORIGINS='https://deltablueprint.nl,https://www.deltablueprint.nl' \
+     delta-backend
+   ```
+   Bij elke start voert de container eerst de nieuwe databasemigraties uit.
+3. **DNS en HTTPS.** Een `A`- of `CNAME`-record `api.deltablueprint.nl` naar de server, en een reverse proxy met TLS (Caddy, Nginx, Traefik, of wat het hostingplatform zelf doet) die naar poort 3000 doorstuurt.
+4. **Eenmalig seeden.** Draai vanaf een laptop met deze repo, met `DATABASE_URL` naar de productie-database: `npm run db:seed`. Dat zet de rollen en beleggersprofielen klaar en is veilig om te herhalen.
+5. **Controleren.** `https://api.deltablueprint.nl/health` geeft `{"status":"ok"}`. Documentatie staat op `/docs`.
+
+Platforms als Railway, Render, Fly.io of een VPS met Coolify bouwen rechtstreeks uit deze repo via de `Dockerfile`; zet daar dezelfde omgevingsvariabelen.
+
+| Variabele | Verplicht | Uitleg |
+| --- | --- | --- |
+| `DATABASE_URL` | ja | PostgreSQL-connection string |
+| `JWT_SECRET` | ja in productie | Lange willekeurige string |
+| `CORS_ORIGINS` | nee | Komma-gescheiden frontends; standaard localhost en deltablueprint.nl |
+| `PORT` | nee | Standaard 3000 |
+| `LOG_LEVEL` | nee | Standaard `info` |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | later | Voor betalingen |
