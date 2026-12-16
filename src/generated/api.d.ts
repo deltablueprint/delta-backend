@@ -375,8 +375,116 @@ export interface paths {
          * Voortgang van een les bijwerken
          * @description Stuur tijdens een video periodiek `last_position_seconds` en `percent_watched`.
          *     Stuur `status: completed` bij "Markeer als voltooid". De cursusvoortgang wordt meteen herberekend.
+         *     Een quizles met vragen kan enkel voltooid worden na een geslaagde poging (anders 409).
          */
         put: operations["updateLessonProgress"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lessons/{lesson_id}/quiz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * De quiz van een les, zonder de juiste antwoorden
+         * @description Voor een les van het type `quiz`. Geeft de vragen (zonder wat juist is), de slaagscore,
+         *     het aantal pogingen en hoe de cursist ervoor staat. Zelfde toegangsregels als `GET /lessons/{id}`.
+         */
+        get: operations["getLessonQuiz"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lessons/{lesson_id}/quiz/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lesson_id: components["parameters"]["LessonId"];
+            };
+            cookie?: never;
+        };
+        /** Eigen pogingen voor deze quiz, nieuwste eerst */
+        get: operations["listMyQuizAttempts"];
+        put?: never;
+        /**
+         * Antwoorden indienen en laten nakijken
+         * @description Elke vraag moet beantwoord zijn. De score is het percentage juiste vragen, naar beneden afgerond;
+         *     een vraag met meerdere juiste antwoorden is enkel juist als precies die antwoorden gekozen zijn.
+         *     Bij `score_percent >= pass_percent` is de poging geslaagd en wordt de les voltooid (de cursusvoortgang
+         *     en de volgorde van lessen en cursussen volgen meteen). 409 als er geen pogingen meer over zijn.
+         */
+        post: operations["submitQuizAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Eigen certificaten, nieuwste eerst
+         * @description Ook ingetrokken certificaten staan erin, met `revoked_at`.
+         */
+        get: operations["listMyCertificates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certificates/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Een certificaat controleren met de code (publiek)
+         * @description Voor de verificatiepagina. Zonder login; geeft enkel naam, titel en datum.
+         */
+        get: operations["verifyCertificate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certificates/{code}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Het certificaat als pdf (publiek, met de code)
+         * @description A4 liggend. 404 als het certificaat ingetrokken is.
+         */
+        get: operations["downloadCertificatePdf"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -463,7 +571,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Cijfers voor het beheeroverzicht */
+        /**
+         * Cijfers voor het beheeroverzicht
+         * @description Rollen `admin`, `instructor` en `support`.
+         */
         get: operations["getAdminStats"];
         put?: never;
         post?: never;
@@ -703,6 +814,32 @@ export interface paths {
         head?: never;
         /** Les wijzigen of verplaatsen */
         patch: operations["adminUpdateLesson"];
+        trace?: never;
+    };
+    "/admin/lessons/{id}/quiz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** De quiz van een les, met de juiste antwoorden */
+        get: operations["adminGetQuiz"];
+        /**
+         * Quiz instellen en vragen in één keer zetten
+         * @description Maakt de quiz aan of vervangt ze. Enkel voor een les van het type `quiz`. De volgorde in `questions`
+         *     is de `position`. Een vraag met `id` blijft dezelfde vraag; vragen die niet meer in de lijst staan,
+         *     verdwijnen. Eerdere pogingen blijven bewaard zoals ze nagekeken zijn.
+         */
+        put: operations["adminReplaceQuiz"];
+        post?: never;
+        /** Quiz verwijderen, met alle pogingen */
+        delete: operations["adminDeleteQuiz"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/assets": {
@@ -967,6 +1104,84 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/admin/quiz-attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Quizpogingen van cursisten */
+        get: operations["adminListQuizAttempts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/quiz-attempts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Een poging wissen, zodat de cursist een extra kans krijgt
+         * @description Alleen `admin` en `support`. Een les die al voltooid is, blijft voltooid.
+         */
+        delete: operations["adminDeleteQuizAttempt"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Uitgereikte certificaten */
+        get: operations["adminListCertificates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/certificates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Certificaat intrekken of terug geldig maken
+         * @description Alleen `admin`. Een ingetrokken certificaat toont bij verificatie `status revoked` en heeft geen pdf meer.
+         */
+        patch: operations["adminUpdateCertificate"];
         trace?: never;
     };
 }
@@ -1410,7 +1625,7 @@ export interface components {
             tool_code?: components["schemas"]["ToolCode"] | null;
             /**
              * Format: uuid
-             * @description Fase 2.
+             * @description Gezet voor type quiz als er een quiz ingesteld is; haal ze op met `GET /lessons/{id}/quiz`.
              */
             quiz_id?: string | null;
             /** Format: uuid */
@@ -1906,10 +2121,323 @@ export interface components {
             active_enrollments: number;
             /** @example 6 */
             published_courses: number;
-            /** @example 41 */
+            /**
+             * @description Aantal keer dat een cursist een cursus afwerkte.
+             * @example 41
+             */
             completed_courses: number;
             recent_enrollments: components["schemas"]["Enrollment"][];
             draft_courses: components["schemas"]["AdminCourse"][];
+            /**
+             * @description Inschrijvingen gestart in de laatste 30 dagen.
+             * @example 23
+             */
+            new_enrollments_30d: number;
+            /**
+             * @description Cursisten die de laatste 7 dagen een les of quiz deden.
+             * @example 48
+             */
+            active_learners_7d: number;
+            /** @example 97 */
+            active_learners_30d: number;
+            /**
+             * @description Gemiddelde cursusvoortgang over alle gestarte cursussen; null als er nog niets gestart is.
+             * @example 46
+             */
+            average_course_progress: number | null;
+            /**
+             * @description Geldige certificaten (niet ingetrokken).
+             * @example 37
+             */
+            certificates_issued: number;
+            /** @description Actieve inschrijvingen per leertraject (gepubliceerd of gearchiveerd), meeste eerst. */
+            programs: {
+                /** Format: uuid */
+                id: string;
+                /** @example Leertraject kapitaal opbouwen */
+                title: string;
+                status: components["schemas"]["CourseStatus"];
+                /** @example 64 */
+                active_enrollments: number;
+            }[];
+            /** @description Per cursus (gepubliceerd of gearchiveerd) hoeveel cursisten startten en afwerkten. */
+            courses: {
+                /** Format: uuid */
+                id: string;
+                /** @example ETF's van nul tot portefeuille */
+                title: string;
+                status: components["schemas"]["CourseStatus"];
+                /** @example 80 */
+                learners_started: number;
+                /** @example 31 */
+                learners_completed: number;
+                /**
+                 * @description Afgewerkt / gestart, in procent. null als niemand startte.
+                 * @example 38
+                 */
+                completion_rate: number | null;
+                /** @example 57 */
+                average_progress: number | null;
+            }[];
+            quizzes: {
+                /** @example 210 */
+                attempts: number;
+                /**
+                 * @description Geslaagde pogingen / alle pogingen, in procent.
+                 * @example 74
+                 */
+                pass_rate: number | null;
+                /** @example 78 */
+                average_score: number | null;
+                /** @description Per quiz met minstens één poging, meeste pogingen eerst. */
+                items: {
+                    /** Format: uuid */
+                    lesson_id: string;
+                    /** @example Quiz ETF-basis */
+                    lesson_title: string;
+                    /** Format: uuid */
+                    course_id: string;
+                    /** @example ETF's van nul tot portefeuille */
+                    course_title: string;
+                    /** @example 40 */
+                    attempts: number;
+                    /** @example 31 */
+                    learners: number;
+                    /** @example 27 */
+                    learners_passed: number;
+                    /** @example 81 */
+                    average_score: number;
+                    /**
+                     * @description Geslaagde pogingen / alle pogingen, in procent.
+                     * @example 70
+                     */
+                    pass_rate: number;
+                }[];
+            };
+        };
+        /**
+         * @description single_choice heeft precies één juist antwoord, multiple_choice één of meer.
+         * @example single_choice
+         * @enum {string}
+         */
+        QuestionType: "single_choice" | "multiple_choice";
+        QuizQuestion: {
+            /** Format: uuid */
+            id: string;
+            /** @example 1 */
+            position: number;
+            type: components["schemas"]["QuestionType"];
+            /** @example Wat betekent een TER van 0,20%? */
+            body: string;
+            /**
+             * @example [
+             *       "Je betaalt jaarlijks 0,20% van je belegd bedrag aan kosten",
+             *       "Je betaalt eenmalig 0,20% instapkosten"
+             *     ]
+             */
+            options: string[];
+        };
+        /** @description De quiz zoals de cursist ze ziet, zonder de juiste antwoorden. */
+        Quiz: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            lesson_id: string;
+            /** @example 70 */
+            pass_percent: number;
+            /**
+             * @description null is onbeperkt.
+             * @example 3
+             */
+            max_attempts: number | null;
+            questions: components["schemas"]["QuizQuestion"][];
+            /** @example 1 */
+            attempts_used: number;
+            /**
+             * @description null is onbeperkt.
+             * @example 2
+             */
+            attempts_left: number | null;
+            /**
+             * @description Hoogste score tot nu toe; null zonder pogingen.
+             * @example 60
+             */
+            best_score: number | null;
+            /** @description Minstens één poging geslaagd. */
+            passed: boolean;
+        };
+        QuizAttemptInput: {
+            /** @description Eén antwoord per vraag. */
+            answers: {
+                /** Format: uuid */
+                question_id: string;
+                /**
+                 * @description Indexen in `options`, vanaf 0.
+                 * @example [
+                 *       0
+                 *     ]
+                 */
+                selected: number[];
+            }[];
+        };
+        QuizAttempt: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            lesson_id: string;
+            /** @example 80 */
+            score_percent: number;
+            passed: boolean;
+            /** @example 4 */
+            correct_count: number;
+            /** @example 5 */
+            question_count: number;
+            /** Format: date-time */
+            submitted_at: string;
+            results: {
+                /** Format: uuid */
+                question_id: string;
+                selected: number[];
+                correct: boolean;
+                /** @description De juiste antwoorden; null als de quiz ze niet toont (`show_answers` false) of de vraag niet meer bestaat. */
+                correct_options: number[] | null;
+                /** @description Enkel als de quiz antwoorden toont. */
+                explanation: string | null;
+            }[];
+            /** @description Enkel bij indienen. null is onbeperkt. */
+            attempts_left?: number | null;
+            /** @description Enkel bij indienen. De cursusvoortgang na deze poging. */
+            course?: components["schemas"]["CourseProgress"];
+        };
+        AdminQuizQuestion: components["schemas"]["QuizQuestion"] & {
+            /**
+             * @example [
+             *       0
+             *     ]
+             */
+            correct_options: number[];
+            /** @example De Total Expense Ratio is de jaarlijkse beheerkost. */
+            explanation: string | null;
+        };
+        AdminQuiz: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            lesson_id: string;
+            /** @example 70 */
+            pass_percent: number;
+            /**
+             * @description null is onbeperkt.
+             * @example 3
+             */
+            max_attempts: number | null;
+            /** @description Na een poging de juiste antwoorden en uitleg tonen. */
+            show_answers: boolean;
+            questions: components["schemas"]["AdminQuizQuestion"][];
+            /** @example 12 */
+            readonly attempt_count: number;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        AdminQuizInput: {
+            /** @default 70 */
+            pass_percent: number;
+            /**
+             * @description null is onbeperkt.
+             * @default 3
+             */
+            max_attempts: number | null;
+            /** @default true */
+            show_answers: boolean;
+            questions: {
+                /**
+                 * Format: uuid
+                 * @description Bestaande vraag behouden.
+                 */
+                id?: string;
+                type?: components["schemas"]["QuestionType"];
+                body: string;
+                options: string[];
+                correct_options: number[];
+                explanation?: string | null;
+            }[];
+        };
+        AdminQuizAttempt: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            /** @example Lotte Peeters */
+            user_name: string;
+            /** Format: uuid */
+            lesson_id: string;
+            /** @example Quiz ETF-basis */
+            lesson_title: string;
+            /** Format: uuid */
+            course_id: string;
+            /** @example ETF's van nul tot portefeuille */
+            course_title: string;
+            /** @example 80 */
+            score_percent: number;
+            passed: boolean;
+            /** @example 4 */
+            correct_count: number;
+            /** @example 5 */
+            question_count: number;
+            /** Format: date-time */
+            submitted_at: string;
+        };
+        Certificate: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Verificatiecode; ook voor de pdf.
+             * @example 7K3M-9QX2-HD4P
+             */
+            code: string;
+            target_type: components["schemas"]["EnrollmentTargetType"];
+            /** Format: uuid */
+            target_id: string;
+            /**
+             * @description Titel op het moment van uitreiken.
+             * @example ETF's van nul tot portefeuille
+             */
+            title: string;
+            /** @example Lotte Peeters */
+            recipient_name: string;
+            /** Format: date-time */
+            issued_at: string;
+            /** Format: date-time */
+            revoked_at: string | null;
+            /**
+             * Format: uri
+             * @example https://deltablueprint.nl/certificaat/7K3M-9QX2-HD4P
+             */
+            verify_url: string;
+        };
+        AdminCertificate: components["schemas"]["Certificate"] & {
+            /** Format: uuid */
+            user_id: string;
+        };
+        CertificateVerification: {
+            /** @example 7K3M-9QX2-HD4P */
+            code: string;
+            /**
+             * @example valid
+             * @enum {string}
+             */
+            status: "valid" | "revoked";
+            /** @example Lotte Peeters */
+            recipient_name: string;
+            /** @example ETF's van nul tot portefeuille */
+            title: string;
+            target_type: components["schemas"]["EnrollmentTargetType"];
+            /** Format: date-time */
+            issued_at: string;
+            /** Format: date-time */
+            revoked_at: string | null;
         };
     };
     responses: {
@@ -1971,6 +2499,8 @@ export interface components {
     parameters: {
         Id: string;
         LessonId: string;
+        /** @description Verificatiecode, hoofdletters of kleine letters. */
+        CertificateCode: string;
         Slug: string;
         /** @description Paginanummer, vanaf 1. */
         Page: number;
@@ -2564,6 +3094,157 @@ export interface operations {
                 };
             };
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getLessonQuiz: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lesson_id: components["parameters"]["LessonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quiz"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listMyQuizAttempts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lesson_id: components["parameters"]["LessonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["QuizAttempt"][];
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    submitQuizAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lesson_id: components["parameters"]["LessonId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuizAttemptInput"];
+            };
+        };
+        responses: {
+            /** @description Nagekeken. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizAttempt"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    listMyCertificates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Certificate"][];
+                    };
+                };
+            };
+        };
+    };
+    verifyCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Verificatiecode, hoofdletters of kleine letters. */
+                code: components["parameters"]["CertificateCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateVerification"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    downloadCertificatePdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Verificatiecode, hoofdletters of kleine letters. */
+                code: components["parameters"]["CertificateCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description De pdf. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
             404: components["responses"]["NotFound"];
         };
     };
@@ -3319,6 +4000,78 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    adminGetQuiz: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminQuiz"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminReplaceQuiz: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminQuizInput"];
+            };
+        };
+        responses: {
+            /** @description Bijgewerkt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminQuiz"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    adminDeleteQuiz: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verwijderd. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
     adminListAssets: {
         parameters: {
             query?: {
@@ -3952,6 +4705,123 @@ export interface operations {
                     };
                 };
             };
+        };
+    };
+    adminListQuizAttempts: {
+        parameters: {
+            query?: {
+                /** @description Paginanummer, vanaf 1. */
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                /** @description Veldnaam, met `-` ervoor voor aflopend. Bv. `-created_at`. */
+                sort?: components["parameters"]["Sort"];
+                user_id?: string;
+                lesson_id?: string;
+                course_id?: string;
+                passed?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageEnvelope"] & {
+                        data?: components["schemas"]["AdminQuizAttempt"][];
+                    };
+                };
+            };
+        };
+    };
+    adminDeleteQuizAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verwijderd. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminListCertificates: {
+        parameters: {
+            query?: {
+                /** @description Paginanummer, vanaf 1. */
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                /** @description Veldnaam, met `-` ervoor voor aflopend. Bv. `-created_at`. */
+                sort?: components["parameters"]["Sort"];
+                /** @description Vrije zoekterm (naam, titel, e-mail). */
+                q?: components["parameters"]["Q"];
+                user_id?: string;
+                target_type?: components["schemas"]["EnrollmentTargetType"];
+                target_id?: string;
+                revoked?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageEnvelope"] & {
+                        data?: components["schemas"]["AdminCertificate"][];
+                    };
+                };
+            };
+        };
+    };
+    adminUpdateCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revoked: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Bijgewerkt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCertificate"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
         };
     };
 }

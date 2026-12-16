@@ -32,7 +32,7 @@ async function targetTitles(rows: Enrollment[]) {
   return new Map([...courses, ...programs].map((t) => [t.id, t.title]));
 }
 
-async function toEnrollments(rows: Row[]): Promise<S['Enrollment'][]> {
+export async function toEnrollments(rows: Row[]): Promise<S['Enrollment'][]> {
   const titles = await targetTitles(rows);
   return rows.map((e) => ({
     id: e.id,
@@ -50,7 +50,7 @@ async function toEnrollments(rows: Row[]): Promise<S['Enrollment'][]> {
   }));
 }
 
-const withUser = { user: { select: { first_name: true, last_name: true } } } satisfies Prisma.EnrollmentInclude;
+export const withUser = { user: { select: { first_name: true, last_name: true } } } satisfies Prisma.EnrollmentInclude;
 
 /** De eigen inschrijvingen van de cursist. */
 export const myEnrollmentRoutes: FastifyPluginAsync = async (app) => {

@@ -9,6 +9,7 @@ import { enumParam, uuidParam, uuidPathParams } from '../lib/listing.js';
 import { problem } from '../lib/problem.js';
 import { validateBody, validationProblem, type FieldError } from '../lib/validation.js';
 import { sequentialLessonLocks } from '../lib/sequence.js';
+import { quizBlocksCompletion } from '../lib/quiz.js';
 import { recomputeCourseProgress, toCourseProgress, toLessonProgress, UserProgress } from '../lib/progress.js';
 
 type S = components['schemas'];
@@ -90,6 +91,47 @@ function toCourseDetail(c: OutlineCourse, access: Access, progress: UserProgress
   };
 }
 
+/**
+ * Zoekt een les die de gebruiker mag openen. Antwoordt zelf met 404 of 403 en geeft
+ * dan null terug.
+ */
+export async function openLesson(request: FastifyRequest<{ Params: { lesson_id: string } }>, reply: FastifyReply) {
+  const lesson = await prisma.lesson.findUnique({
+    where: { id: request.params.lesson_id },
+    include: {
+      asset: true,
+      attachments: { orderBy: { position: 'asc' }, include: { asset: true } },
+      module: { include: { course: { include: outlineInclude } } },
+      quiz: { select: { id: true, _count: { select: { questions: true } } } },
+    },
+  });
+  const access = await Access.forRequest(request);
+  const course = lesson?.module.course;
+  if (!lesson || !course || !visible(course, access)) {
+    problem(reply, 404, 'Les niet gevonden.');
+    return null;
+  }
+  if (access.lessonLocked(course.id, lesson, lesson.module.drip_days)) {
+    const availableAt = access.hasCourse(course.id) ? access.moduleAvailableAt(course.id, lesson.module.drip_days) : null;
+    problem(reply, 403, 'Geen toegang tot deze les.', {
+      detail: !access.hasCourse(course.id)
+        ? 'Deze les zit niet in je abonnement of inschrijving.'
+        : access.courseLockedByProgram(course.id)
+          ? 'Deze cursus opent pas als je de vorige cursussen in je leertraject afgewerkt hebt.'
+          : `Deze module wordt beschikbaar op ${availableAt!.toISOString()}.`,
+    });
+    return null;
+  }
+  if (course.is_sequential && !access.staff && !lesson.is_preview) {
+    const progress = await UserProgress.load(request.currentUser?.id ?? null, [course.id]);
+    if (sequenceLocks(course, access, progress).has(lesson.id)) {
+      problem(reply, 403, 'Geen toegang tot deze les.', { detail: 'Werk eerst de vorige lessen van deze cursus af.' });
+      return null;
+    }
+  }
+  return { lesson, course, access };
+}
+
 /** Catalogus (met en zonder login) en het openen van lessen. */
 export const learningRoutes: FastifyPluginAsync = async (app) => {
   app.addHook('preHandler', uuidPathParams);
@@ -137,46 +179,6 @@ export const learningRoutes: FastifyPluginAsync = async (app) => {
     return toCourseDetail(course, access, progress);
   });
 
-  /**
-   * Zoekt een les die de gebruiker mag openen. Antwoordt zelf met 404 of 403 en geeft
-   * dan null terug.
-   */
-  async function openLesson(request: FastifyRequest<{ Params: { lesson_id: string } }>, reply: FastifyReply) {
-    const lesson = await prisma.lesson.findUnique({
-      where: { id: request.params.lesson_id },
-      include: {
-        asset: true,
-        attachments: { orderBy: { position: 'asc' }, include: { asset: true } },
-        module: { include: { course: { include: outlineInclude } } },
-      },
-    });
-    const access = await Access.forRequest(request);
-    const course = lesson?.module.course;
-    if (!lesson || !course || !visible(course, access)) {
-      problem(reply, 404, 'Les niet gevonden.');
-      return null;
-    }
-    if (access.lessonLocked(course.id, lesson, lesson.module.drip_days)) {
-      const availableAt = access.hasCourse(course.id) ? access.moduleAvailableAt(course.id, lesson.module.drip_days) : null;
-      problem(reply, 403, 'Geen toegang tot deze les.', {
-        detail: !access.hasCourse(course.id)
-          ? 'Deze les zit niet in je abonnement of inschrijving.'
-          : access.courseLockedByProgram(course.id)
-            ? 'Deze cursus opent pas als je de vorige cursussen in je leertraject afgewerkt hebt.'
-            : `Deze module wordt beschikbaar op ${availableAt!.toISOString()}.`,
-      });
-      return null;
-    }
-    if (course.is_sequential && !access.staff && !lesson.is_preview) {
-      const progress = await UserProgress.load(request.currentUser?.id ?? null, [course.id]);
-      if (sequenceLocks(course, access, progress).has(lesson.id)) {
-        problem(reply, 403, 'Geen toegang tot deze les.', { detail: 'Werk eerst de vorige lessen van deze cursus af.' });
-        return null;
-      }
-    }
-    return { lesson, course };
-  }
-
   app.get<{ Params: { lesson_id: string } }>('/lessons/:lesson_id', { preHandler: authenticate }, async (request, reply) => {
     const found = await openLesson(request, reply);
     if (!found) return reply;
@@ -211,7 +213,7 @@ export const learningRoutes: FastifyPluginAsync = async (app) => {
         .filter((a) => a.asset.storage_url)
         .map((a) => ({ name: a.asset.name, url: a.asset.storage_url!, type: a.asset.type })),
       tool_code: (lesson.tool_code as S['ToolCode'] | null) ?? null,
-      quiz_id: null,
+      quiz_id: lesson.type === 'quiz' ? (lesson.quiz?.id ?? null) : null,
       prev_lesson_id: i > 0 ? order[i - 1]! : null,
       next_lesson_id: i >= 0 && i < order.length - 1 ? order[i + 1]! : null,
       progress: progress ? toLessonProgress(progress) : null,
@@ -231,9 +233,13 @@ export const learningRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       const found = await openLesson(request, reply);
       if (!found) return reply;
-      const { lesson, course } = found;
+      const { lesson, course, access } = found;
       const userId = request.currentUser.id;
       const b = request.body;
+      if (b.status === 'completed' && !access.staff && (await quizBlocksCompletion(lesson, userId)))
+        return problem(reply, 409, 'Slaag eerst voor de quiz.', {
+          detail: 'Een quizles wordt voltooid door de quiz te halen (POST /lessons/{id}/quiz/attempts).',
+        });
 
       const result = await prisma.$transaction(async (tx) => {
         const key = { user_id_lesson_id: { user_id: userId, lesson_id: lesson.id } };
