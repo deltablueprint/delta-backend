@@ -1,0 +1,35 @@
+# Lokaal: `docker compose up` start PostgreSQL en de API op http://localhost:3000
+# Enkel de database: `docker compose up db`
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: delta
+      POSTGRES_PASSWORD: delta
+      POSTGRES_DB: delta
+    ports: ['5432:5432']
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U delta']
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql://delta:delta@db:5432/delta?schema=public
+      JWT_SECRET: dev-only-change-me
+      NODE_ENV: development
+      CORS_ORIGINS: http://localhost:5173,http://localhost:3001
+    ports: ['3000:3000']
+
+  mock:
+    image: stoplight/prism:5
+    command: mock -h 0.0.0.0 /contract/openapi.yaml
+    volumes: ['./openapi.yaml:/contract/openapi.yaml:ro']
+    ports: ['4010:4010']
+
+volumes:
+  pgdata:

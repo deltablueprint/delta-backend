@@ -1,0 +1,2300 @@
+openapi: 3.1.0
+info:
+  title: Delta Blueprint API
+  version: 0.1.0
+  summary: Backend-API voor het Delta Blueprint leerplatform (cursistenomgeving en beheer).
+  description: |
+    Dit contract is de gedeelde bron van waarheid tussen backend en frontend.
+    Wijzigingen gebeuren via een pull request op dit bestand en worden door
+    beide kanten nagekeken voor ze gemerged worden. Zie README.md.
+
+    Conventies:
+    - JSON-velden zijn `snake_case`, zoals in het datamodel.
+    - Id's zijn UUID's als string.
+    - Enumwaarden zijn Engelse codes (bv. `published`); de frontend vertaalt ze.
+    - Bedragen zijn gehele getallen in eurocent (`price_cents`).
+    - Tijdstippen zijn ISO 8601 in UTC (`2026-12-16T12:00:00Z`).
+    - Lijsten geven `{ data: [...], meta: { page, page_size, total } }` terug.
+    - Fouten volgen RFC 9457 (`application/problem+json`).
+    - Authenticatie: `Authorization: Bearer <access_token>` (JWT).
+
+    Endpoints met `x-phase: 2` horen niet bij de MVP maar staan er al in
+    omdat het prototype ze gebruikt.
+  contact:
+    name: Delta Blueprint
+    url: https://deltablueprint.nl
+servers:
+  - url: https://api.deltablueprint.nl/v1
+    description: Productie
+  - url: http://localhost:3000/v1
+    description: Lokale backend
+  - url: http://localhost:4010
+    description: Prism mock server (npm run mock)
+security:
+  - bearerAuth: []
+tags:
+  - name: auth
+    description: Registreren, inloggen en tokens.
+  - name: me
+    description: De ingelogde gebruiker, zijn profiel, toestemmingen en dashboard.
+  - name: catalog
+    description: Leertrajecten en cursussen zoals de cursist ze ziet.
+  - name: learning
+    description: Lessen openen en voortgang bijhouden.
+  - name: shop
+    description: Producten en Stripe Checkout.
+  - name: tools
+    description: Rekentools en opgeslagen berekeningen.
+  - name: admin-users
+    description: Beheer van gebruikers, rollen en profielen.
+  - name: admin-content
+    description: Beheer van cursussen, modules, lessen, assets en leertrajecten.
+  - name: admin-sales
+    description: Beheer van producten, wat ze ontsluiten en inschrijvingen.
+  - name: admin-progress
+    description: Voortgang van cursisten (alleen lezen) en overzichtscijfers.
+  - name: system
+    description: Gezondheid en webhooks.
+
+paths:
+  # ---------------------------------------------------------------- system
+  /health:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Gezondheidscheck
+      security: []
+      responses:
+        '200':
+          description: De API draait.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, version]
+                properties:
+                  status: { type: string, enum: [ok], example: ok }
+                  version: { type: string, example: 0.1.0 }
+  /webhooks/stripe:
+    post:
+      tags: [system]
+      operationId: handleStripeWebhook
+      summary: Stripe-webhook (enkel voor Stripe)
+      description: |
+        Stripe roept dit aan na een betaling of abonnementswijziging.
+        De backend maakt of verlengt dan de enrollment. Niet aanroepen vanuit de frontend.
+      security: []
+      parameters:
+        - in: header
+          name: Stripe-Signature
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        '204': { description: Verwerkt. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  # ---------------------------------------------------------------- auth
+  /auth/register:
+    post:
+      tags: [auth]
+      operationId: register
+      summary: Account aanmaken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Account aangemaakt en ingelogd.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokens' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Inloggen met e-mail en wachtwoord
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Ingelogd.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokens' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refreshToken
+      summary: Nieuwe access token met een refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '200':
+          description: Nieuwe tokens.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokens' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Uitloggen (refresh token intrekken)
+      responses:
+        '204': { description: Uitgelogd. }
+  /auth/password-reset:
+    post:
+      tags: [auth]
+      operationId: requestPasswordReset
+      summary: Mail met resetlink aanvragen
+      description: Geeft altijd 202, ook als het adres onbekend is.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '202': { description: 'Als het adres bestaat, is er een mail verstuurd.' }
+  /auth/password-reset/confirm:
+    post:
+      tags: [auth]
+      operationId: confirmPasswordReset
+      summary: Nieuw wachtwoord instellen met de token uit de mail
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string }
+                password: { type: string, minLength: 10, format: password }
+      responses:
+        '204': { description: Wachtwoord gewijzigd. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  # ---------------------------------------------------------------- me
+  /me:
+    get:
+      tags: [me]
+      operationId: getMe
+      summary: De ingelogde gebruiker
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [me]
+      operationId: updateMe
+      summary: Naam of taal wijzigen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MeUpdate' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /me/profile:
+    get:
+      tags: [me]
+      operationId: getMyProfile
+      summary: Beleggersprofiel en onboarding
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+    put:
+      tags: [me]
+      operationId: updateMyProfile
+      summary: Profiel kiezen of onboarding afronden
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserProfileUpdate' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /me/consents:
+    get:
+      tags: [me]
+      operationId: listMyConsents
+      summary: Welke voorwaarden de gebruiker aanvaard heeft en welke nog nodig zijn
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ConsentStatus' }
+    post:
+      tags: [me]
+      operationId: acceptConsent
+      summary: Een versie van voorwaarden, privacy, marketing of risicodisclaimer aanvaarden
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, version]
+              properties:
+                type: { $ref: '#/components/schemas/ConsentType' }
+                version: { type: string, example: v2 }
+      responses:
+        '201':
+          description: Vastgelegd.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Consent' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /me/dashboard:
+    get:
+      tags: [me]
+      operationId: getMyDashboard
+      summary: Alles voor het cursistendashboard in één call
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dashboard' }
+  /me/enrollments:
+    get:
+      tags: [me]
+      operationId: listMyEnrollments
+      summary: Waar de gebruiker toegang toe heeft
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Enrollment' }
+  /me/subscription:
+    get:
+      tags: [me]
+      operationId: getMySubscription
+      summary: Lopend abonnement, als er een is
+      x-phase: 2
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/Subscription' }
+                  - { type: 'null' }
+
+  /investor-profiles:
+    get:
+      tags: [catalog]
+      operationId: listInvestorProfiles
+      summary: De beleggersprofielen (kapitaal opbouwen, kapitaalbehoud, inkomen)
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/InvestorProfile' }
+
+  # ---------------------------------------------------------------- catalog
+  /catalog/programs:
+    get:
+      tags: [catalog]
+      operationId: listCatalogPrograms
+      summary: Gepubliceerde leertrajecten
+      description: Werkt ook zonder login; dan zijn `has_access` en `percent_complete` false en null.
+      security: [{}, { bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: investor_profile_id
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ProgramSummary' }
+  /catalog/programs/{slug}:
+    get:
+      tags: [catalog]
+      operationId: getCatalogProgram
+      summary: Eén leertraject met zijn cursussen in volgorde
+      security: [{}, { bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Slug'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProgramDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /catalog/courses:
+    get:
+      tags: [catalog]
+      operationId: listCatalogCourses
+      summary: Gepubliceerde cursussen
+      security: [{}, { bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Q'
+        - in: query
+          name: level
+          schema: { $ref: '#/components/schemas/CourseLevel' }
+        - in: query
+          name: investor_profile_id
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/CourseSummary' }
+  /catalog/courses/{slug}:
+    get:
+      tags: [catalog]
+      operationId: getCatalogCourse
+      summary: Eén cursus met modules en lessen (inhoudstafel)
+      description: "Lessen zonder toegang hebben `locked: true`, behalve inkijklessen."
+      security: [{}, { bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Slug'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CourseDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- learning
+  /lessons/{lesson_id}:
+    get:
+      tags: [learning]
+      operationId: getLesson
+      summary: Inhoud van een les
+      description: Geeft 403 als de gebruiker geen toegang heeft en het geen inkijkles is.
+      parameters:
+        - $ref: '#/components/parameters/LessonId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lesson' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /lessons/{lesson_id}/progress:
+    put:
+      tags: [learning]
+      operationId: updateLessonProgress
+      summary: Voortgang van een les bijwerken
+      description: |
+        Stuur tijdens een video periodiek `last_position_seconds` en `percent_watched`.
+        Stuur `status: completed` bij "Markeer als voltooid". De cursusvoortgang wordt meteen herberekend.
+      parameters:
+        - $ref: '#/components/parameters/LessonId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LessonProgressUpdate' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lesson, course]
+                properties:
+                  lesson: { $ref: '#/components/schemas/LessonProgress' }
+                  course: { $ref: '#/components/schemas/CourseProgress' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- shop
+  /products:
+    get:
+      tags: [shop]
+      operationId: listProducts
+      summary: Actieve producten die te koop zijn
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Product' }
+  /checkout/sessions:
+    post:
+      tags: [shop]
+      operationId: createCheckoutSession
+      summary: Stripe Checkout starten voor een product
+      description: Stuur de gebruiker door naar `checkout_url`. Na betaling maakt de webhook de enrollment aan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckoutSessionRequest' }
+      responses:
+        '201':
+          description: Sessie aangemaakt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckoutSession' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  # ---------------------------------------------------------------- tools
+  /me/saved-calculations:
+    get:
+      tags: [tools]
+      operationId: listSavedCalculations
+      summary: Opgeslagen berekeningen van de gebruiker
+      x-phase: 2
+      parameters:
+        - in: query
+          name: tool_code
+          schema: { $ref: '#/components/schemas/ToolCode' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/SavedCalculation' }
+    post:
+      tags: [tools]
+      operationId: createSavedCalculation
+      summary: Berekening bewaren
+      x-phase: 2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SavedCalculationInput' }
+      responses:
+        '201':
+          description: Bewaard.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedCalculation' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /me/saved-calculations/{id}:
+    delete:
+      tags: [tools]
+      operationId: deleteSavedCalculation
+      summary: Berekening verwijderen
+      x-phase: 2
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204': { description: Verwijderd. }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ================================================================ admin
+  /admin/stats:
+    get:
+      tags: [admin-progress]
+      operationId: getAdminStats
+      summary: Cijfers voor het beheeroverzicht
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminStats' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ---- users
+  /admin/users:
+    get:
+      tags: [admin-users]
+      operationId: adminListUsers
+      summary: Gebruikers zoeken en filteren
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Q'
+        - in: query
+          name: status
+          schema: { $ref: '#/components/schemas/UserStatus' }
+        - in: query
+          name: role
+          schema: { $ref: '#/components/schemas/RoleName' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/PageEnvelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AdminUser' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [admin-users]
+      operationId: adminCreateUser
+      summary: Gebruiker aanmaken (krijgt een uitnodigingsmail)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminUserCreate' }
+      responses:
+        '201':
+          description: Aangemaakt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUser' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [admin-users]
+      operationId: adminGetUser
+      summary: Eén gebruiker met profiel, rollen en toestemmingen
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUserDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [admin-users]
+      operationId: adminUpdateUser
+      summary: Gebruiker wijzigen, blokkeren of rollen zetten
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminUserUpdate' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUserDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [admin-users]
+      operationId: adminDeleteUser
+      summary: Gebruiker verwijderen (GDPR)
+      responses:
+        '204': { description: Verwijderd. }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/roles:
+    get:
+      tags: [admin-users]
+      operationId: adminListRoles
+      summary: Beschikbare rollen
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Role' }
+  /admin/investor-profiles:
+    post:
+      tags: [admin-users]
+      operationId: adminCreateInvestorProfile
+      summary: Beleggersprofiel toevoegen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvestorProfileInput' }
+      responses:
+        '201':
+          description: Aangemaakt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvestorProfile' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/investor-profiles/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [admin-users]
+      operationId: adminUpdateInvestorProfile
+      summary: Beleggersprofiel wijzigen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvestorProfileInput' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvestorProfile' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---- courses
+  /admin/courses:
+    get:
+      tags: [admin-content]
+      operationId: adminListCourses
+      summary: Cursussen (alle statussen)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Q'
+        - in: query
+          name: status
+          schema: { $ref: '#/components/schemas/CourseStatus' }
+        - in: query
+          name: level
+          schema: { $ref: '#/components/schemas/CourseLevel' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/PageEnvelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AdminCourse' }
+    post:
+      tags: [admin-content]
+      operationId: adminCreateCourse
+      summary: Cursus aanmaken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminCourseInput' }
+      responses:
+        '201':
+          description: Aangemaakt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCourse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/courses/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [admin-content]
+      operationId: adminGetCourse
+      summary: Eén cursus
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCourse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [admin-content]
+      operationId: adminUpdateCourse
+      summary: Cursus wijzigen of publiceren
+      description: Zet `status` op `published` om te publiceren; `published_at` wordt dan gezet.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminCourseInput' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCourse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [admin-content]
+      operationId: adminDeleteCourse
+      summary: Cursus verwijderen
+      description: Geeft 409 als er inschrijvingen of voortgang aan hangen; archiveer dan.
+      responses:
+        '204': { description: Verwijderd. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/courses/{id}/duplicate:
+    post:
+      tags: [admin-content]
+      operationId: adminDuplicateCourse
+      summary: Kopie maken met alle modules en lessen (in concept)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '201':
+          description: Kopie aangemaakt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCourse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---- modules
+  /admin/modules:
+    get:
+      tags: [admin-content]
+      operationId: adminListModules
+      summary: Modules, meestal gefilterd op cursus
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - in: query
+          name: course_id
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/PageEnvelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AdminModule' }
+    post:
+      tags: [admin-content]
+      operationId: adminCreateModule
+      summary: Module aanmaken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminModuleInput' }
+      responses:
+        '201':
+          description: Aangemaakt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminModule' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/modules/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [admin-content]
+      operationId: adminGetModule
+      summary: Eén module
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminModule' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [admin-content]
+      operationId: adminUpdateModule
+      summary: Module wijzigen of verplaatsen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminModuleInput' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminModule' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [admin-content]
+      operationId: adminDeleteModule
+      summary: Module en haar lessen verwijderen
+      responses:
+        '204': { description: Verwijderd. }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---- lessons
+  /admin/lessons:
+    get:
+      tags: [admin-content]
+      operationId: adminListLessons
+      summary: Lessen, meestal gefilterd op module of cursus
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Q'
+        - in: query
+          name: module_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: course_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: type
+          schema: { $ref: '#/components/schemas/LessonType' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/PageEnvelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AdminLesson' }
+    post:
+      tags: [admin-content]
+      operationId: adminCreateLesson
+      summary: Les aanmaken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminLessonInput' }
+      responses:
+        '201':
+          description: Aangemaakt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminLesson' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/lessons/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [admin-content]
+      operationId: adminGetLesson
+      summary: Eén les
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminLesson' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [admin-content]
+      operationId: adminUpdateLesson
+      summary: Les wijzigen of verplaatsen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminLessonInput' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminLesson' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [admin-content]
+      operationId: adminDeleteLesson
+      summary: Les verwijderen
+      responses:
+        '204': { description: Verwijderd. }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---- assets
+  /admin/assets:
+    get:
+      tags: [admin-content]
+      operationId: adminListAssets
+      summary: Video's, pdf's en andere bestanden
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Q'
+        - in: query
+          name: type
+          schema: { $ref: '#/components/schemas/AssetType' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/PageEnvelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Asset' }
+    post:
+      tags: [admin-content]
+      operationId: adminCreateAsset
+      summary: Asset registreren
+      description: |
+        Voor uploads vraag je eerst een upload-URL aan via `POST /admin/assets/upload-url`,
+        uploadt het bestand daar rechtstreeks naartoe, en registreert het dan hier.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssetInput' }
+      responses:
+        '201':
+          description: Aangemaakt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Asset' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/assets/upload-url:
+    post:
+      tags: [admin-content]
+      operationId: adminCreateAssetUploadUrl
+      summary: Tijdelijke upload-URL aanvragen (direct naar opslag)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, content_type]
+              properties:
+                filename: { type: string, example: etf-basis.pdf }
+                content_type: { type: string, example: application/pdf }
+      responses:
+        '201':
+          description: Upload-URL, 15 minuten geldig.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [upload_url, storage_url, expires_at]
+                properties:
+                  upload_url: { type: string, format: uri }
+                  storage_url: { type: string, format: uri }
+                  expires_at: { type: string, format: date-time }
+  /admin/assets/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [admin-content]
+      operationId: adminGetAsset
+      summary: Eén asset
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Asset' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [admin-content]
+      operationId: adminUpdateAsset
+      summary: Asset wijzigen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssetInput' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Asset' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [admin-content]
+      operationId: adminDeleteAsset
+      summary: Asset verwijderen
+      description: Geeft 409 als een les het nog gebruikt.
+      responses:
+        '204': { description: Verwijderd. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ---- programs
+  /admin/programs:
+    get:
+      tags: [admin-content]
+      operationId: adminListPrograms
+      summary: Leertrajecten
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Q'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/PageEnvelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AdminProgram' }
+    post:
+      tags: [admin-content]
+      operationId: adminCreateProgram
+      summary: Leertraject aanmaken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminProgramInput' }
+      responses:
+        '201':
+          description: Aangemaakt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProgram' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/programs/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [admin-content]
+      operationId: adminGetProgram
+      summary: Eén leertraject met zijn items
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProgram' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [admin-content]
+      operationId: adminUpdateProgram
+      summary: Leertraject wijzigen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminProgramInput' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProgram' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [admin-content]
+      operationId: adminDeleteProgram
+      summary: Leertraject verwijderen
+      responses:
+        '204': { description: Verwijderd. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/programs/{id}/items:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      tags: [admin-content]
+      operationId: adminReplaceProgramItems
+      summary: Cursussen en volgorde van een leertraject in één keer zetten
+      description: De volgorde in de array is de `position`. Handig voor slepen en neerzetten.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items: { $ref: '#/components/schemas/ProgramItemInput' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProgram' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  # ---- products
+  /admin/products:
+    get:
+      tags: [admin-sales]
+      operationId: adminListProducts
+      summary: Producten (ook inactieve)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Q'
+        - in: query
+          name: is_active
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/PageEnvelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Product' }
+    post:
+      tags: [admin-sales]
+      operationId: adminCreateProduct
+      summary: Product aanmaken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductInput' }
+      responses:
+        '201':
+          description: Aangemaakt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/products/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [admin-sales]
+      operationId: adminGetProduct
+      summary: Eén product met wat het ontsluit
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [admin-sales]
+      operationId: adminUpdateProduct
+      summary: Product wijzigen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductInput' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/products/{id}/grants:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      tags: [admin-sales]
+      operationId: adminReplaceProductGrants
+      summary: Zetten wat een product ontsluit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grants]
+              properties:
+                grants:
+                  type: array
+                  items: { $ref: '#/components/schemas/ProductGrantInput' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  # ---- enrollments
+  /admin/enrollments:
+    get:
+      tags: [admin-sales]
+      operationId: adminListEnrollments
+      summary: Inschrijvingen
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - in: query
+          name: user_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: target_type
+          schema: { $ref: '#/components/schemas/EnrollmentTargetType' }
+        - in: query
+          name: target_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: status
+          schema: { $ref: '#/components/schemas/EnrollmentStatus' }
+        - in: query
+          name: source
+          schema: { $ref: '#/components/schemas/EnrollmentSource' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/PageEnvelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Enrollment' }
+    post:
+      tags: [admin-sales]
+      operationId: adminCreateEnrollment
+      summary: Manueel toegang geven
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnrollmentInput' }
+      responses:
+        '201':
+          description: Aangemaakt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Enrollment' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/enrollments/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [admin-sales]
+      operationId: adminGetEnrollment
+      summary: Eén inschrijving
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Enrollment' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [admin-sales]
+      operationId: adminUpdateEnrollment
+      summary: Inschrijving verlengen of intrekken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { $ref: '#/components/schemas/EnrollmentStatus' }
+                expires_at: { type: [string, 'null'], format: date-time }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Enrollment' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---- progress
+  /admin/course-progress:
+    get:
+      tags: [admin-progress]
+      operationId: adminListCourseProgress
+      summary: Cursusvoortgang per cursist
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - in: query
+          name: user_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: course_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: completed
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/PageEnvelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AdminCourseProgress' }
+  /admin/lesson-progress:
+    get:
+      tags: [admin-progress]
+      operationId: adminListLessonProgress
+      summary: Lesvoortgang per cursist
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - in: query
+          name: user_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: lesson_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: status
+          schema: { $ref: '#/components/schemas/LessonProgressStatus' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/PageEnvelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AdminLessonProgress' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Access token uit `/auth/login`, 15 minuten geldig. Vernieuw met `/auth/refresh`.
+        Endpoints onder `/admin` vragen de rol `admin` (of `instructor` voor content).
+
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, format: uuid }
+    LessonId:
+      in: path
+      name: lesson_id
+      required: true
+      schema: { type: string, format: uuid }
+    Slug:
+      in: path
+      name: slug
+      required: true
+      schema: { type: string, example: etfs-van-nul-tot-portefeuille }
+    Page:
+      in: query
+      name: page
+      description: Paginanummer, vanaf 1.
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      in: query
+      name: page_size
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    Sort:
+      in: query
+      name: sort
+      description: Veldnaam, met `-` ervoor voor aflopend. Bv. `-created_at`.
+      schema: { type: string, example: -created_at }
+    Q:
+      in: query
+      name: q
+      description: Vrije zoekterm (naam, titel, e-mail).
+      schema: { type: string }
+
+  responses:
+    BadRequest:
+      description: Ongeldig verzoek.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Niet ingelogd of token verlopen.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Geen toegang.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Niet gevonden.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: Conflict, bv. e-mail of slug bestaat al.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ValidationError:
+      description: Een of meer velden zijn ongeldig.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    # ------------------------------------------------ algemeen
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, example: 'https://api.deltablueprint.nl/problems/validation' }
+        title: { type: string, example: Een of meer velden zijn ongeldig. }
+        status: { type: integer, example: 422 }
+        detail: { type: string }
+        errors:
+          type: array
+          description: Per veld wat er mis is (bij 422).
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string, example: email }
+              message: { type: string, example: Dit e-mailadres is al in gebruik. }
+    PageMeta:
+      type: object
+      required: [page, page_size, total]
+      properties:
+        page: { type: integer, example: 1 }
+        page_size: { type: integer, example: 25 }
+        total: { type: integer, example: 132 }
+    PageEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: {} }
+        meta: { $ref: '#/components/schemas/PageMeta' }
+    Timestamps:
+      type: object
+      required: [created_at, updated_at]
+      properties:
+        created_at: { type: string, format: date-time, readOnly: true }
+        updated_at: { type: string, format: date-time, readOnly: true }
+
+    # ------------------------------------------------ enums
+    Locale: { type: string, enum: [nl, en], example: nl }
+    UserStatus: { type: string, enum: [active, blocked], example: active }
+    RoleName: { type: string, enum: [learner, instructor, admin, support], example: learner }
+    ExperienceLevel: { type: string, enum: [beginner, intermediate, expert], example: beginner }
+    RiskTolerance: { type: string, enum: [low, medium, high], example: medium }
+    ConsentType: { type: string, enum: [terms, privacy, marketing, risk_disclaimer], example: terms }
+    CourseStatus: { type: string, enum: [draft, published, archived], example: published }
+    CourseLevel: { type: string, enum: [beginner, intermediate, expert], example: beginner }
+    LessonType: { type: string, enum: [video, text, quiz, exercise, tool, live], example: video }
+    AssetType: { type: string, enum: [video, pdf, image, spreadsheet], example: video }
+    ProductType: { type: string, enum: [one_time, subscription, free], example: subscription }
+    BillingInterval: { type: [string, 'null'], enum: [month, year, null], example: year }
+    GrantType: { type: string, enum: [course, program, collection, tool, all_access], example: all_access }
+    EnrollmentTargetType: { type: string, enum: [course, program], example: program }
+    EnrollmentSource: { type: string, enum: [order, subscription, manual, free], example: subscription }
+    EnrollmentStatus: { type: string, enum: [active, expired, revoked], example: active }
+    LessonProgressStatus: { type: string, enum: [started, completed], example: completed }
+    ToolCode: { type: string, enum: [compound_calculator, etf_screener, stock_screener, options_payoff], example: compound_calculator }
+
+    # ------------------------------------------------ auth
+    RegisterRequest:
+      type: object
+      required: [email, password, first_name, last_name, accepted_terms_version, accepted_privacy_version]
+      properties:
+        email: { type: string, format: email, example: lotte.peeters@example.com }
+        password: { type: string, format: password, minLength: 10 }
+        first_name: { type: string, example: Lotte }
+        last_name: { type: string, example: Peeters }
+        locale: { $ref: '#/components/schemas/Locale' }
+        accepted_terms_version: { type: string, example: v2 }
+        accepted_privacy_version: { type: string, example: v3 }
+        marketing_opt_in: { type: boolean, default: false }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: lotte.peeters@example.com }
+        password: { type: string, format: password }
+    AuthTokens:
+      type: object
+      required: [access_token, token_type, expires_in, refresh_token]
+      properties:
+        access_token: { type: string, example: eyJhbGciOiJIUzI1NiJ9.mock.token }
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: integer, description: Seconden., example: 900 }
+        refresh_token: { type: string, example: rt_8f2c1d0e }
+
+    # ------------------------------------------------ gebruikers
+    InvestorProfile:
+      type: object
+      required: [id, code, name, description]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, example: capital_builder, description: 'capital_builder, capital_preservation of income; nieuwe profielen kunnen erbij.' }
+        name: { type: string, example: Kapitaal opbouwen }
+        description: { type: string, example: Je wil op lange termijn vermogen laten groeien. }
+    InvestorProfileInput:
+      type: object
+      properties:
+        code: { type: string }
+        name: { type: string }
+        description: { type: string }
+    UserProfile:
+      type: object
+      required: [investor_profile, experience_level, onboarding_completed_at]
+      properties:
+        investor_profile:
+          oneOf:
+            - { $ref: '#/components/schemas/InvestorProfile' }
+            - { type: 'null' }
+        experience_level: { $ref: '#/components/schemas/ExperienceLevel' }
+        risk_tolerance:
+          oneOf:
+            - { $ref: '#/components/schemas/RiskTolerance' }
+            - { type: 'null' }
+        onboarding_answers:
+          type: [object, 'null']
+          additionalProperties: true
+          description: Vrije antwoorden uit de onboardingvragenlijst.
+        onboarding_completed_at: { type: [string, 'null'], format: date-time }
+    UserProfileUpdate:
+      type: object
+      properties:
+        investor_profile_id: { type: [string, 'null'], format: uuid }
+        experience_level: { $ref: '#/components/schemas/ExperienceLevel' }
+        risk_tolerance: { $ref: '#/components/schemas/RiskTolerance' }
+        onboarding_answers: { type: object, additionalProperties: true }
+        complete_onboarding: { type: boolean, description: 'true zet onboarding_completed_at.' }
+    Me:
+      type: object
+      required: [id, email, first_name, last_name, locale, roles, profile, needs_consent]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email, example: lotte.peeters@example.com }
+        first_name: { type: string, example: Lotte }
+        last_name: { type: string, example: Peeters }
+        locale: { $ref: '#/components/schemas/Locale' }
+        roles:
+          type: array
+          items: { $ref: '#/components/schemas/RoleName' }
+        profile: { $ref: '#/components/schemas/UserProfile' }
+        needs_consent:
+          type: boolean
+          description: true als er een nieuwe versie van een verplichte toestemming te aanvaarden is.
+          example: false
+    MeUpdate:
+      type: object
+      properties:
+        first_name: { type: string }
+        last_name: { type: string }
+        locale: { $ref: '#/components/schemas/Locale' }
+    Consent:
+      type: object
+      required: [type, version, accepted_at]
+      properties:
+        type: { $ref: '#/components/schemas/ConsentType' }
+        version: { type: string, example: v2 }
+        accepted_at: { type: string, format: date-time }
+    ConsentStatus:
+      type: object
+      required: [type, current_version, accepted_version, required]
+      properties:
+        type: { $ref: '#/components/schemas/ConsentType' }
+        current_version: { type: string, example: v2 }
+        accepted_version: { type: [string, 'null'], example: v2 }
+        accepted_at: { type: [string, 'null'], format: date-time }
+        required: { type: boolean, example: true }
+        document_url: { type: string, format: uri, example: 'https://deltablueprint.nl/voorwaarden' }
+    Role:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { $ref: '#/components/schemas/RoleName' }
+        description: { type: string, example: Volgt cursussen. }
+    AdminUser:
+      allOf:
+        - type: object
+          required: [id, email, first_name, last_name, locale, status, roles, last_login_at]
+          properties:
+            id: { type: string, format: uuid }
+            email: { type: string, format: email, example: lotte.peeters@example.com }
+            first_name: { type: string, example: Lotte }
+            last_name: { type: string, example: Peeters }
+            locale: { $ref: '#/components/schemas/Locale' }
+            status: { $ref: '#/components/schemas/UserStatus' }
+            roles:
+              type: array
+              items: { $ref: '#/components/schemas/RoleName' }
+            last_login_at: { type: [string, 'null'], format: date-time }
+        - $ref: '#/components/schemas/Timestamps'
+    AdminUserDetail:
+      allOf:
+        - $ref: '#/components/schemas/AdminUser'
+        - type: object
+          required: [profile, consents]
+          properties:
+            profile: { $ref: '#/components/schemas/UserProfile' }
+            consents:
+              type: array
+              items: { $ref: '#/components/schemas/Consent' }
+    AdminUserCreate:
+      type: object
+      required: [email, first_name, last_name]
+      properties:
+        email: { type: string, format: email }
+        first_name: { type: string }
+        last_name: { type: string }
+        locale: { $ref: '#/components/schemas/Locale' }
+        roles:
+          type: array
+          items: { $ref: '#/components/schemas/RoleName' }
+          default: [learner]
+        send_invite: { type: boolean, default: true }
+    AdminUserUpdate:
+      type: object
+      properties:
+        email: { type: string, format: email }
+        first_name: { type: string }
+        last_name: { type: string }
+        locale: { $ref: '#/components/schemas/Locale' }
+        status: { $ref: '#/components/schemas/UserStatus' }
+        roles:
+          type: array
+          items: { $ref: '#/components/schemas/RoleName' }
+        investor_profile_id: { type: [string, 'null'], format: uuid }
+        experience_level: { $ref: '#/components/schemas/ExperienceLevel' }
+
+    # ------------------------------------------------ content (cursist)
+    AccessInfo:
+      type: object
+      required: [has_access]
+      properties:
+        has_access: { type: boolean, example: true }
+        enrollment_id: { type: [string, 'null'], format: uuid }
+        expires_at: { type: [string, 'null'], format: date-time }
+    CourseSummary:
+      type: object
+      required: [id, slug, title, level, estimated_minutes, lesson_count, access, percent_complete]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string, example: etfs-van-nul-tot-portefeuille }
+        title: { type: string, example: "ETF's van nul tot portefeuille" }
+        subtitle: { type: [string, 'null'], example: 'Begrijp, kies en combineer indexfondsen' }
+        cover_image: { type: [string, 'null'], format: uri }
+        level: { $ref: '#/components/schemas/CourseLevel' }
+        estimated_minutes: { type: integer, example: 95 }
+        lesson_count: { type: integer, example: 10 }
+        instructors:
+          type: array
+          items: { type: string }
+          example: [Pieter]
+        access: { $ref: '#/components/schemas/AccessInfo' }
+        percent_complete:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 100
+          description: null als niet ingelogd of nog niet gestart.
+          example: 40
+    CourseDetail:
+      allOf:
+        - $ref: '#/components/schemas/CourseSummary'
+        - type: object
+          required: [description, modules]
+          properties:
+            description: { type: string, example: Een praktische cursus over indexbeleggen. }
+            last_lesson_id: { type: [string, 'null'], format: uuid, description: Voor "Ga verder". }
+            modules:
+              type: array
+              items: { $ref: '#/components/schemas/ModuleOutline' }
+    ModuleOutline:
+      type: object
+      required: [id, title, position, lessons]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, example: Wat een ETF is }
+        position: { type: integer, example: 1 }
+        available_at:
+          type: [string, 'null']
+          format: date-time
+          description: Gezet als de module nog niet beschikbaar is door drip.
+        lessons:
+          type: array
+          items: { $ref: '#/components/schemas/LessonOutline' }
+    LessonOutline:
+      type: object
+      required: [id, title, type, position, duration_minutes, is_preview, locked, completed]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, example: Wat is een ETF? }
+        type: { $ref: '#/components/schemas/LessonType' }
+        position: { type: integer, example: 1 }
+        duration_minutes: { type: integer, example: 8 }
+        is_preview: { type: boolean, example: true }
+        locked: { type: boolean, example: false }
+        completed: { type: boolean, example: true }
+    Lesson:
+      type: object
+      required: [id, course_id, module_id, title, type, duration_minutes, is_preview, progress]
+      properties:
+        id: { type: string, format: uuid }
+        course_id: { type: string, format: uuid }
+        course_slug: { type: string, example: etfs-van-nul-tot-portefeuille }
+        module_id: { type: string, format: uuid }
+        title: { type: string, example: Wat is een ETF? }
+        type: { $ref: '#/components/schemas/LessonType' }
+        duration_minutes: { type: integer, example: 8 }
+        is_preview: { type: boolean }
+        body:
+          type: [string, 'null']
+          description: Lestekst in Markdown (voor type text en exercise, of als toelichting).
+        video:
+          type: [object, 'null']
+          required: [playback_url, duration_seconds]
+          properties:
+            playback_url: { type: string, format: uri, description: 'Ondertekende URL, kort geldig.' }
+            duration_seconds: { type: integer, example: 480 }
+            transcript: { type: [string, 'null'] }
+        attachments:
+          type: array
+          items:
+            type: object
+            required: [name, url, type]
+            properties:
+              name: { type: string, example: Samenvatting ETF-basis.pdf }
+              url: { type: string, format: uri }
+              type: { $ref: '#/components/schemas/AssetType' }
+        tool_code:
+          oneOf:
+            - { $ref: '#/components/schemas/ToolCode' }
+            - { type: 'null' }
+          description: Gezet voor type tool; de frontend toont dan de ingebedde tool.
+        quiz_id: { type: [string, 'null'], format: uuid, description: Fase 2. }
+        prev_lesson_id: { type: [string, 'null'], format: uuid }
+        next_lesson_id: { type: [string, 'null'], format: uuid }
+        progress:
+          oneOf:
+            - { $ref: '#/components/schemas/LessonProgress' }
+            - { type: 'null' }
+    LessonProgress:
+      type: object
+      required: [lesson_id, status, percent_watched, last_position_seconds, completed_at]
+      properties:
+        lesson_id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/LessonProgressStatus' }
+        percent_watched: { type: integer, minimum: 0, maximum: 100, example: 100 }
+        last_position_seconds: { type: integer, example: 480 }
+        completed_at: { type: [string, 'null'], format: date-time }
+    LessonProgressUpdate:
+      type: object
+      properties:
+        status: { $ref: '#/components/schemas/LessonProgressStatus' }
+        percent_watched: { type: integer, minimum: 0, maximum: 100 }
+        last_position_seconds: { type: integer, minimum: 0 }
+    CourseProgress:
+      type: object
+      required: [course_id, percent_complete, last_lesson_id, completed_at]
+      properties:
+        course_id: { type: string, format: uuid }
+        percent_complete: { type: integer, minimum: 0, maximum: 100, example: 40 }
+        last_lesson_id: { type: [string, 'null'], format: uuid }
+        completed_at: { type: [string, 'null'], format: date-time }
+    ProgramSummary:
+      type: object
+      required: [id, slug, title, description, is_sequential, course_count, access, percent_complete]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string, example: kapitaal-opbouwen }
+        title: { type: string, example: Leertraject kapitaal opbouwen }
+        description: { type: string, example: Van je eerste ETF tot een volledige portefeuille. }
+        cover_image: { type: [string, 'null'], format: uri }
+        investor_profile_id: { type: [string, 'null'], format: uuid }
+        is_sequential: { type: boolean, example: true }
+        course_count: { type: integer, example: 4 }
+        access: { $ref: '#/components/schemas/AccessInfo' }
+        percent_complete: { type: [integer, 'null'], example: 25 }
+    ProgramDetail:
+      allOf:
+        - $ref: '#/components/schemas/ProgramSummary'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                required: [position, is_required, unlocked, course]
+                properties:
+                  position: { type: integer, example: 1 }
+                  is_required: { type: boolean, example: true }
+                  unlocked:
+                    type: boolean
+                    description: false als een vorig verplicht item nog niet af is (bij is_sequential).
+                    example: true
+                  course: { $ref: '#/components/schemas/CourseSummary' }
+    Dashboard:
+      type: object
+      required: [first_name, continue, stats, active_program, recommended]
+      properties:
+        first_name: { type: string, example: Lotte }
+        profile_name: { type: [string, 'null'], example: Kapitaal opbouwen }
+        continue:
+          type: [object, 'null']
+          description: '"Verder waar je bleef". null als er nog niets gestart is.'
+          required: [course, lesson]
+          properties:
+            course: { $ref: '#/components/schemas/CourseSummary' }
+            lesson: { $ref: '#/components/schemas/LessonOutline' }
+        stats:
+          type: object
+          required: [lessons_completed, minutes_learned, courses_completed]
+          properties:
+            lessons_completed: { type: integer, example: 12 }
+            minutes_learned: { type: integer, example: 134 }
+            courses_completed: { type: integer, example: 1 }
+        active_program:
+          oneOf:
+            - { $ref: '#/components/schemas/ProgramDetail' }
+            - { type: 'null' }
+        recommended:
+          type: array
+          description: Aanbevolen cursussen voor het beleggersprofiel.
+          items: { $ref: '#/components/schemas/CourseSummary' }
+
+    # ------------------------------------------------ verkoop en toegang
+    Enrollment:
+      type: object
+      required: [id, user_id, target_type, target_id, target_title, source, status, started_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        user_name: { type: string, example: Lotte Peeters, description: Enkel in /admin. }
+        target_type: { $ref: '#/components/schemas/EnrollmentTargetType' }
+        target_id: { type: string, format: uuid }
+        target_title: { type: string, example: Leertraject kapitaal opbouwen }
+        source: { $ref: '#/components/schemas/EnrollmentSource' }
+        source_id: { type: [string, 'null'], description: 'Stripe- of order-id, als die er is.' }
+        status: { $ref: '#/components/schemas/EnrollmentStatus' }
+        started_at: { type: string, format: date-time }
+        expires_at: { type: [string, 'null'], format: date-time, description: null is levenslang. }
+        created_at: { type: string, format: date-time, readOnly: true }
+    EnrollmentInput:
+      type: object
+      required: [user_id, target_type, target_id]
+      properties:
+        user_id: { type: string, format: uuid }
+        target_type: { $ref: '#/components/schemas/EnrollmentTargetType' }
+        target_id: { type: string, format: uuid }
+        expires_at: { type: [string, 'null'], format: date-time }
+        note: { type: string, description: Waarom manueel toegang gegeven werd. }
+    ProductGrant:
+      type: object
+      required: [id, grant_type, grant_id, grant_title]
+      properties:
+        id: { type: string, format: uuid }
+        grant_type: { $ref: '#/components/schemas/GrantType' }
+        grant_id: { type: [string, 'null'], format: uuid, description: null bij all_access. }
+        grant_title: { type: [string, 'null'], example: Alle cursussen en trajecten }
+    ProductGrantInput:
+      type: object
+      required: [grant_type]
+      properties:
+        grant_type: { $ref: '#/components/schemas/GrantType' }
+        grant_id: { type: [string, 'null'], format: uuid }
+    Product:
+      type: object
+      required: [id, name, type, price_cents, currency, billing_interval, is_active, grants]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: All-access jaarabonnement }
+        description: { type: [string, 'null'] }
+        type: { $ref: '#/components/schemas/ProductType' }
+        price_cents: { type: integer, minimum: 0, example: 29900 }
+        currency: { type: string, enum: [EUR], example: EUR }
+        billing_interval: { $ref: '#/components/schemas/BillingInterval' }
+        is_active: { type: boolean, example: true }
+        stripe_price_id: { type: [string, 'null'], description: Enkel in /admin., example: price_1Q2w3E }
+        grants:
+          type: array
+          items: { $ref: '#/components/schemas/ProductGrant' }
+    ProductInput:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        type: { $ref: '#/components/schemas/ProductType' }
+        price_cents: { type: integer, minimum: 0 }
+        currency: { type: string, enum: [EUR] }
+        billing_interval: { $ref: '#/components/schemas/BillingInterval' }
+        is_active: { type: boolean }
+        stripe_price_id: { type: [string, 'null'] }
+    CheckoutSessionRequest:
+      type: object
+      required: [product_id, success_url, cancel_url]
+      properties:
+        product_id: { type: string, format: uuid }
+        success_url: { type: string, format: uri, example: 'https://deltablueprint.nl/bedankt' }
+        cancel_url: { type: string, format: uri, example: 'https://deltablueprint.nl/aanbod' }
+    CheckoutSession:
+      type: object
+      required: [session_id, checkout_url]
+      properties:
+        session_id: { type: string, example: cs_test_a1b2c3 }
+        checkout_url: { type: string, format: uri, example: 'https://checkout.stripe.com/c/pay/cs_test_a1b2c3' }
+    Subscription:
+      type: object
+      required: [id, product, status, current_period_end]
+      properties:
+        id: { type: string, format: uuid }
+        product: { $ref: '#/components/schemas/Product' }
+        status: { type: string, enum: [active, canceled, past_due], example: active }
+        current_period_end: { type: string, format: date-time }
+        manage_url: { type: string, format: uri, description: Stripe-klantenportaal. }
+
+    # ------------------------------------------------ tools
+    SavedCalculation:
+      type: object
+      required: [id, tool_code, name, inputs, results, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        tool_code: { $ref: '#/components/schemas/ToolCode' }
+        name: { type: string, example: Pensioen op 60 }
+        inputs:
+          type: object
+          additionalProperties: true
+          example: { start_amount: 5000, monthly_contribution: 250, annual_return_pct: 6, years: 25 }
+        results:
+          type: object
+          additionalProperties: true
+          example: { end_value: 191234, total_contributed: 80000, total_growth: 111234 }
+        created_at: { type: string, format: date-time }
+    SavedCalculationInput:
+      type: object
+      required: [tool_code, name, inputs, results]
+      properties:
+        tool_code: { $ref: '#/components/schemas/ToolCode' }
+        name: { type: string }
+        inputs: { type: object, additionalProperties: true }
+        results: { type: object, additionalProperties: true }
+
+    # ------------------------------------------------ beheer: content
+    AdminCourse:
+      allOf:
+        - type: object
+          required: [id, title, slug, level, status, estimated_minutes, module_count, lesson_count, published_at]
+          properties:
+            id: { type: string, format: uuid }
+            title: { type: string, example: "ETF's van nul tot portefeuille" }
+            slug: { type: string, example: etfs-van-nul-tot-portefeuille }
+            subtitle: { type: [string, 'null'] }
+            description: { type: [string, 'null'] }
+            cover_image: { type: [string, 'null'], format: uri }
+            level: { $ref: '#/components/schemas/CourseLevel' }
+            status: { $ref: '#/components/schemas/CourseStatus' }
+            estimated_minutes: { type: integer, readOnly: true, description: Som van de lesduren., example: 95 }
+            module_count: { type: integer, readOnly: true, example: 3 }
+            lesson_count: { type: integer, readOnly: true, example: 10 }
+            published_at: { type: [string, 'null'], format: date-time, readOnly: true }
+            investor_profile_ids:
+              type: array
+              items: { type: string, format: uuid }
+        - $ref: '#/components/schemas/Timestamps'
+    AdminCourseInput:
+      type: object
+      properties:
+        title: { type: string }
+        slug: { type: string, pattern: '^[a-z0-9-]+$' }
+        subtitle: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        cover_image: { type: [string, 'null'], format: uri }
+        level: { $ref: '#/components/schemas/CourseLevel' }
+        status: { $ref: '#/components/schemas/CourseStatus' }
+        investor_profile_ids:
+          type: array
+          items: { type: string, format: uuid }
+    AdminModule:
+      allOf:
+        - type: object
+          required: [id, course_id, title, position, drip_days, lesson_count]
+          properties:
+            id: { type: string, format: uuid }
+            course_id: { type: string, format: uuid }
+            title: { type: string, example: Wat een ETF is }
+            position: { type: integer, example: 1 }
+            drip_days: { type: [integer, 'null'], description: Dagen na start van de inschrijving., example: null }
+            lesson_count: { type: integer, readOnly: true, example: 4 }
+        - $ref: '#/components/schemas/Timestamps'
+    AdminModuleInput:
+      type: object
+      properties:
+        course_id: { type: string, format: uuid }
+        title: { type: string }
+        position: { type: integer, minimum: 1 }
+        drip_days: { type: [integer, 'null'], minimum: 0 }
+    AdminLesson:
+      allOf:
+        - type: object
+          required: [id, module_id, course_id, title, type, position, duration_minutes, is_preview]
+          properties:
+            id: { type: string, format: uuid }
+            module_id: { type: string, format: uuid }
+            course_id: { type: string, format: uuid, readOnly: true }
+            title: { type: string, example: Wat is een ETF? }
+            type: { $ref: '#/components/schemas/LessonType' }
+            position: { type: integer, example: 1 }
+            duration_minutes: { type: integer, example: 8 }
+            is_preview: { type: boolean, example: true }
+            body: { type: [string, 'null'], description: Markdown. }
+            asset_id: { type: [string, 'null'], format: uuid }
+            attachment_asset_ids:
+              type: array
+              items: { type: string, format: uuid }
+            tool_code:
+              oneOf:
+                - { $ref: '#/components/schemas/ToolCode' }
+                - { type: 'null' }
+        - $ref: '#/components/schemas/Timestamps'
+    AdminLessonInput:
+      type: object
+      properties:
+        module_id: { type: string, format: uuid }
+        title: { type: string }
+        type: { $ref: '#/components/schemas/LessonType' }
+        position: { type: integer, minimum: 1 }
+        duration_minutes: { type: integer, minimum: 0 }
+        is_preview: { type: boolean }
+        body: { type: [string, 'null'] }
+        asset_id: { type: [string, 'null'], format: uuid }
+        attachment_asset_ids:
+          type: array
+          items: { type: string, format: uuid }
+        tool_code:
+          oneOf:
+            - { $ref: '#/components/schemas/ToolCode' }
+            - { type: 'null' }
+    Asset:
+      allOf:
+        - type: object
+          required: [id, name, type, storage_url, provider, provider_id, duration_seconds]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string, example: Wat is een ETF? (video) }
+            type: { $ref: '#/components/schemas/AssetType' }
+            storage_url: { type: [string, 'null'], format: uri }
+            provider: { type: [string, 'null'], enum: [vimeo, mux, bunny, storage, null], example: vimeo }
+            provider_id: { type: [string, 'null'], example: '912345678' }
+            duration_seconds: { type: [integer, 'null'], example: 480 }
+            transcript: { type: [string, 'null'] }
+            used_in_lessons: { type: integer, readOnly: true, example: 1 }
+        - $ref: '#/components/schemas/Timestamps'
+    AssetInput:
+      type: object
+      properties:
+        name: { type: string }
+        type: { $ref: '#/components/schemas/AssetType' }
+        storage_url: { type: [string, 'null'], format: uri }
+        provider: { type: [string, 'null'], enum: [vimeo, mux, bunny, storage, null] }
+        provider_id: { type: [string, 'null'] }
+        duration_seconds: { type: [integer, 'null'] }
+        transcript: { type: [string, 'null'] }
+    AdminProgram:
+      allOf:
+        - type: object
+          required: [id, title, slug, description, is_sequential, items]
+          properties:
+            id: { type: string, format: uuid }
+            title: { type: string, example: Leertraject kapitaal opbouwen }
+            slug: { type: string, example: kapitaal-opbouwen }
+            description: { type: string }
+            cover_image: { type: [string, 'null'], format: uri }
+            investor_profile_id: { type: [string, 'null'], format: uuid }
+            is_sequential: { type: boolean, example: true }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ProgramItem' }
+        - $ref: '#/components/schemas/Timestamps'
+    AdminProgramInput:
+      type: object
+      properties:
+        title: { type: string }
+        slug: { type: string, pattern: '^[a-z0-9-]+$' }
+        description: { type: string }
+        cover_image: { type: [string, 'null'], format: uri }
+        investor_profile_id: { type: [string, 'null'], format: uuid }
+        is_sequential: { type: boolean }
+    ProgramItem:
+      type: object
+      required: [id, course_id, course_title, position, is_required, unlock_after_item_id]
+      properties:
+        id: { type: string, format: uuid }
+        course_id: { type: string, format: uuid }
+        course_title: { type: string, example: "ETF's van nul tot portefeuille" }
+        position: { type: integer, example: 1 }
+        is_required: { type: boolean, example: true }
+        unlock_after_item_id: { type: [string, 'null'], format: uuid }
+    ProgramItemInput:
+      type: object
+      required: [course_id]
+      properties:
+        course_id: { type: string, format: uuid }
+        is_required: { type: boolean, default: true }
+        unlock_after_course_id:
+          type: [string, 'null']
+          format: uuid
+          description: Pas open na deze cursus. Leeg bij is_sequential volgt de volgorde.
+
+    # ------------------------------------------------ beheer: voortgang
+    AdminCourseProgress:
+      allOf:
+        - $ref: '#/components/schemas/CourseProgress'
+        - type: object
+          required: [id, user_id, user_name, course_title, updated_at]
+          properties:
+            id: { type: string, format: uuid }
+            user_id: { type: string, format: uuid }
+            user_name: { type: string, example: Lotte Peeters }
+            course_title: { type: string, example: "ETF's van nul tot portefeuille" }
+            updated_at: { type: string, format: date-time }
+    AdminLessonProgress:
+      allOf:
+        - $ref: '#/components/schemas/LessonProgress'
+        - type: object
+          required: [id, user_id, user_name, lesson_title, course_id, updated_at]
+          properties:
+            id: { type: string, format: uuid }
+            user_id: { type: string, format: uuid }
+            user_name: { type: string, example: Lotte Peeters }
+            lesson_title: { type: string, example: Wat is een ETF? }
+            course_id: { type: string, format: uuid }
+            updated_at: { type: string, format: date-time }
+    AdminStats:
+      type: object
+      required: [active_users, active_enrollments, published_courses, completed_courses, recent_enrollments, draft_courses]
+      properties:
+        active_users: { type: integer, example: 132 }
+        active_enrollments: { type: integer, example: 118 }
+        published_courses: { type: integer, example: 6 }
+        completed_courses: { type: integer, example: 41 }
+        recent_enrollments:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/Enrollment' }
+        draft_courses:
+          type: array
+          items: { $ref: '#/components/schemas/AdminCourse' }

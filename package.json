@@ -1,0 +1,45 @@
+{
+  "name": "delta-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Backend en API-contract voor het Delta Blueprint leerplatform",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "lint:api": "redocly lint openapi.yaml",
+    "docs:api": "redocly build-docs openapi.yaml -o dist/api-docs.html",
+    "mock": "prism mock -h 0.0.0.0 -p 4010 openapi.yaml",
+    "gen:types": "openapi-typescript openapi.yaml -o src/generated/api.d.ts",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:seed": "tsx prisma/seed.ts",
+    "check": "npm run lint:api && npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/helmet": "^13.2.1",
+    "@fastify/swagger": "^9.10.0",
+    "@fastify/swagger-ui": "^6.1.5",
+    "@prisma/client": "^6.19.3",
+    "fastify": "^5.12.10",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@redocly/cli": "^2.94.0",
+    "@stoplight/prism-cli": "^5.14.2",
+    "@types/node": "^26.6.12",
+    "openapi-typescript": "^7.13.0",
+    "prisma": "^6.19.3",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,394 @@
+// MVP-tabellen uit het datamodel "Datamodel Delta Blueprint leerplatform".
+// Fase 2 en 3 (quizzes, collections, subscriptions, tools, ...) komen er later bij.
+// Tabel- en kolomnamen zijn snake_case, zoals in het datamodel en in openapi.yaml.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------- enums
+
+enum UserStatus {
+  active
+  blocked
+}
+
+enum RoleName {
+  learner
+  instructor
+  admin
+  support
+}
+
+enum ExperienceLevel {
+  beginner
+  intermediate
+  expert
+}
+
+enum RiskTolerance {
+  low
+  medium
+  high
+}
+
+enum ConsentType {
+  terms
+  privacy
+  marketing
+  risk_disclaimer
+}
+
+enum CourseStatus {
+  draft
+  published
+  archived
+}
+
+enum LessonType {
+  video
+  text
+  quiz
+  exercise
+  tool
+  live
+}
+
+enum AssetType {
+  video
+  pdf
+  image
+  spreadsheet
+}
+
+enum ProductType {
+  one_time
+  subscription
+  free
+}
+
+enum BillingInterval {
+  month
+  year
+}
+
+enum GrantType {
+  course
+  program
+  collection
+  tool
+  all_access
+}
+
+enum EnrollmentTargetType {
+  course
+  program
+}
+
+enum EnrollmentSource {
+  order
+  subscription
+  manual
+  free
+}
+
+enum EnrollmentStatus {
+  active
+  expired
+  revoked
+}
+
+enum LessonProgressStatus {
+  started
+  completed
+}
+
+// ---------------------------------------------------------------- 1. gebruikers en profielen
+
+model User {
+  id            String     @id @default(uuid()) @db.Uuid
+  email         String     @unique
+  password_hash String?
+  first_name    String
+  last_name     String
+  locale        String     @default("nl")
+  status        UserStatus @default(active)
+  last_login_at DateTime?
+  created_at    DateTime   @default(now())
+  updated_at    DateTime   @updatedAt
+
+  roles           UserRole[]
+  profile         UserProfile?
+  consents        Consent[]
+  enrollments     Enrollment[]
+  lesson_progress LessonProgress[]
+  course_progress CourseProgress[]
+  refresh_tokens  RefreshToken[]
+
+  @@map("users")
+}
+
+model Role {
+  id          String     @id @default(uuid()) @db.Uuid
+  name        RoleName   @unique
+  description String?
+  users       UserRole[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  user_id String @db.Uuid
+  role_id String @db.Uuid
+  user    User   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  role    Role   @relation(fields: [role_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, role_id])
+  @@map("user_roles")
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  user_id    String    @db.Uuid
+  token_hash String    @unique
+  expires_at DateTime
+  revoked_at DateTime?
+  created_at DateTime  @default(now())
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+model InvestorProfile {
+  id          String            @id @default(uuid()) @db.Uuid
+  code        String            @unique
+  name        String
+  description String
+  created_at  DateTime          @default(now())
+  updated_at  DateTime          @updatedAt
+  users       UserProfile[]
+  programs    LearningProgram[]
+
+  @@map("investor_profiles")
+}
+
+model UserProfile {
+  id                      String           @id @default(uuid()) @db.Uuid
+  user_id                 String           @unique @db.Uuid
+  investor_profile_id     String?          @db.Uuid
+  experience_level        ExperienceLevel  @default(beginner)
+  risk_tolerance          RiskTolerance?
+  onboarding_answers      Json?
+  onboarding_completed_at DateTime?
+  created_at              DateTime         @default(now())
+  updated_at              DateTime         @updatedAt
+  user                    User             @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  investor_profile        InvestorProfile? @relation(fields: [investor_profile_id], references: [id])
+
+  @@map("user_profiles")
+}
+
+model Consent {
+  id          String      @id @default(uuid()) @db.Uuid
+  user_id     String      @db.Uuid
+  type        ConsentType
+  version     String
+  accepted_at DateTime    @default(now())
+  user        User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, type])
+  @@map("consents")
+}
+
+// ---------------------------------------------------------------- 2. content
+
+model Course {
+  id                String          @id @default(uuid()) @db.Uuid
+  title             String
+  slug              String          @unique
+  subtitle          String?
+  description       String?
+  cover_image       String?
+  level             ExperienceLevel @default(beginner)
+  estimated_minutes Int             @default(0)
+  status            CourseStatus    @default(draft)
+  published_at      DateTime?
+  created_at        DateTime        @default(now())
+  updated_at        DateTime        @updatedAt
+
+  modules         Module[]
+  program_items   ProgramItem[]
+  course_progress CourseProgress[]
+
+  @@map("courses")
+}
+
+model Module {
+  id         String   @id @default(uuid()) @db.Uuid
+  course_id  String   @db.Uuid
+  title      String
+  position   Int
+  drip_days  Int?
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+  course     Course   @relation(fields: [course_id], references: [id], onDelete: Cascade)
+  lessons    Lesson[]
+
+  @@index([course_id, position])
+  @@map("modules")
+}
+
+model Lesson {
+  id               String           @id @default(uuid()) @db.Uuid
+  module_id        String           @db.Uuid
+  title            String
+  type             LessonType
+  position         Int
+  duration_minutes Int              @default(0)
+  is_preview       Boolean          @default(false)
+  body             String?
+  asset_id         String?          @db.Uuid
+  tool_code        String?
+  created_at       DateTime         @default(now())
+  updated_at       DateTime         @updatedAt
+  module           Module           @relation(fields: [module_id], references: [id], onDelete: Cascade)
+  asset            Asset?           @relation(fields: [asset_id], references: [id])
+  progress         LessonProgress[]
+
+  @@index([module_id, position])
+  @@map("lessons")
+}
+
+model Asset {
+  id               String    @id @default(uuid()) @db.Uuid
+  name             String
+  type             AssetType
+  storage_url      String?
+  provider         String?
+  provider_id      String?
+  duration_seconds Int?
+  transcript       String?
+  created_at       DateTime  @default(now())
+  updated_at       DateTime  @updatedAt
+  lessons          Lesson[]
+
+  @@map("assets")
+}
+
+model LearningProgram {
+  id                  String           @id @default(uuid()) @db.Uuid
+  title               String
+  slug                String           @unique
+  description         String
+  cover_image         String?
+  investor_profile_id String?          @db.Uuid
+  is_sequential       Boolean          @default(true)
+  created_at          DateTime         @default(now())
+  updated_at          DateTime         @updatedAt
+  investor_profile    InvestorProfile? @relation(fields: [investor_profile_id], references: [id])
+  items               ProgramItem[]
+
+  @@map("learning_programs")
+}
+
+model ProgramItem {
+  id                   String          @id @default(uuid()) @db.Uuid
+  program_id           String          @db.Uuid
+  course_id            String          @db.Uuid
+  position             Int
+  is_required          Boolean         @default(true)
+  unlock_after_item_id String?         @db.Uuid
+  program              LearningProgram @relation(fields: [program_id], references: [id], onDelete: Cascade)
+  course               Course          @relation(fields: [course_id], references: [id])
+
+  @@unique([program_id, course_id])
+  @@map("program_items")
+}
+
+// ---------------------------------------------------------------- 3. toegang en verkoop
+
+model Product {
+  id               String           @id @default(uuid()) @db.Uuid
+  name             String
+  description      String?
+  type             ProductType
+  price_cents      Int              @default(0)
+  currency         String           @default("EUR")
+  billing_interval BillingInterval?
+  stripe_price_id  String?
+  is_active        Boolean          @default(true)
+  created_at       DateTime         @default(now())
+  updated_at       DateTime         @updatedAt
+  grants           ProductGrant[]
+
+  @@map("products")
+}
+
+model ProductGrant {
+  id         String    @id @default(uuid()) @db.Uuid
+  product_id String    @db.Uuid
+  grant_type GrantType
+  grant_id   String?   @db.Uuid
+  product    Product   @relation(fields: [product_id], references: [id], onDelete: Cascade)
+
+  @@map("product_grants")
+}
+
+model Enrollment {
+  id          String               @id @default(uuid()) @db.Uuid
+  user_id     String               @db.Uuid
+  target_type EnrollmentTargetType
+  target_id   String               @db.Uuid
+  source      EnrollmentSource
+  source_id   String?
+  status      EnrollmentStatus     @default(active)
+  started_at  DateTime             @default(now())
+  expires_at  DateTime?
+  created_at  DateTime             @default(now())
+  updated_at  DateTime             @updatedAt
+  user        User                 @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, status])
+  @@index([target_type, target_id])
+  @@map("enrollments")
+}
+
+// ---------------------------------------------------------------- 4. voortgang
+
+model LessonProgress {
+  id                    String               @id @default(uuid()) @db.Uuid
+  user_id               String               @db.Uuid
+  lesson_id             String               @db.Uuid
+  status                LessonProgressStatus @default(started)
+  percent_watched       Int                  @default(0)
+  last_position_seconds Int                  @default(0)
+  completed_at          DateTime?
+  created_at            DateTime             @default(now())
+  updated_at            DateTime             @updatedAt
+  user                  User                 @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  lesson                Lesson               @relation(fields: [lesson_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, lesson_id])
+  @@map("lesson_progress")
+}
+
+model CourseProgress {
+  id               String    @id @default(uuid()) @db.Uuid
+  user_id          String    @db.Uuid
+  course_id        String    @db.Uuid
+  percent_complete Int       @default(0)
+  last_lesson_id   String?   @db.Uuid
+  completed_at     DateTime?
+  created_at       DateTime  @default(now())
+  updated_at       DateTime  @updatedAt
+  user             User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  course           Course    @relation(fields: [course_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, course_id])
+  @@map("course_progress")
+}

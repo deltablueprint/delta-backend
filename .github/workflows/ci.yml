@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      REDOCLY_TELEMETRY: 'off'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Contract valideren
+        run: npm run lint:api
+      - name: Gegenereerde types zijn up-to-date
+        run: |
+          npm run gen:types
+          git diff --exit-code src/generated/ || (echo "Draai 'npm run gen:types' en commit src/generated/api.d.ts" && exit 1)
+      - run: npm run typecheck
+      - run: npm test
+
+  breaking-changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Contract van main ophalen
+        run: git show origin/${{ github.base_ref }}:openapi.yaml > /tmp/base.yaml 2>/dev/null || echo "Nog geen contract op main."
+      - name: Brekende wijzigingen tonen (oasdiff)
+        run: |
+          [ -s /tmp/base.yaml ] || exit 0
+          docker run --rm -v /tmp/base.yaml:/base.yaml -v "$PWD/openapi.yaml:/head.yaml" tufin/oasdiff breaking /base.yaml /head.yaml --fail-on ERR
