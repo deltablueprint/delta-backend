@@ -1,0 +1,173 @@
+import type { FastifyPluginAsync } from 'fastify';
+import type { Prisma, ExperienceLevel } from '@prisma/client';
+import type { components } from '../generated/api.js';
+import { prisma } from '../db.js';
+import { authenticate } from '../lib/auth.js';
+import { Access, optionalAuthenticate } from '../lib/access.js';
+import { playbackUrl } from '../lib/content.js';
+import { enumParam, uuidParam, uuidPathParams } from '../lib/listing.js';
+import { problem } from '../lib/problem.js';
+import { validationProblem, type FieldError } from '../lib/validation.js';
+
+type S = components['schemas'];
+
+const LEVELS: ExperienceLevel[] = ['beginner', 'intermediate', 'expert'];
+
+const outlineInclude = {
+  modules: {
+    orderBy: { position: 'asc' },
+    include: {
+      lessons: {
+        orderBy: { position: 'asc' },
+        select: { id: true, title: true, type: true, position: true, duration_minutes: true, is_preview: true },
+      },
+    },
+  },
+} satisfies Prisma.CourseInclude;
+
+type OutlineCourse = Prisma.CourseGetPayload<{ include: typeof outlineInclude }>;
+
+/** Mag deze gebruiker de cursus in de catalogus zien? Gepubliceerd, of gearchiveerd met toegang. */
+function visible(course: { id: string; status: string }, access: Access) {
+  if (course.status === 'published') return true;
+  if (course.status === 'archived') return access.hasCourse(course.id);
+  return access.staff; // concept: enkel als voorbeeld voor admin en instructor
+}
+
+function toCourseSummary(c: OutlineCourse, access: Access): S['CourseSummary'] {
+  return {
+    id: c.id,
+    slug: c.slug,
+    title: c.title,
+    subtitle: c.subtitle,
+    cover_image: c.cover_image,
+    level: c.level,
+    estimated_minutes: c.estimated_minutes,
+    lesson_count: c.modules.reduce((n, m) => n + m.lessons.length, 0),
+    access: access.info(c.id),
+    percent_complete: null,
+  };
+}
+
+function toCourseDetail(c: OutlineCourse, access: Access): S['CourseDetail'] {
+  return {
+    ...toCourseSummary(c, access),
+    description: c.description ?? '',
+    last_lesson_id: null,
+    modules: c.modules.map((m) => ({
+      id: m.id,
+      title: m.title,
+      position: m.position,
+      available_at: access.moduleAvailableAt(c.id, m.drip_days)?.toISOString() ?? null,
+      lessons: m.lessons.map((l) => ({
+        id: l.id,
+        title: l.title,
+        type: l.type,
+        position: l.position,
+        duration_minutes: l.duration_minutes,
+        is_preview: l.is_preview,
+        locked: access.lessonLocked(c.id, l, m.drip_days),
+        completed: false,
+      })),
+    })),
+  };
+}
+
+/** Catalogus (met en zonder login) en het openen van lessen. */
+export const learningRoutes: FastifyPluginAsync = async (app) => {
+  app.addHook('preHandler', uuidPathParams);
+
+  app.get<{ Querystring: { q?: string; level?: string; investor_profile_id?: string } }>(
+    '/catalog/courses',
+    { preHandler: optionalAuthenticate },
+    async (request, reply) => {
+      const errors: FieldError[] = [];
+      const level = enumParam(request.query.level, LEVELS, 'level', errors);
+      const profileId = uuidParam(request.query.investor_profile_id, 'investor_profile_id', errors);
+      if (errors.length) return validationProblem(reply, errors);
+      const term = request.query.q?.trim();
+      const courses = await prisma.course.findMany({
+        where: {
+          status: 'published',
+          ...(level ? { level } : {}),
+          ...(profileId ? { investor_profiles: { some: { investor_profile_id: profileId } } } : {}),
+          ...(term
+            ? {
+                OR: [
+                  { title: { contains: term, mode: 'insensitive' } },
+                  { subtitle: { contains: term, mode: 'insensitive' } },
+                  { description: { contains: term, mode: 'insensitive' } },
+                ],
+              }
+            : {}),
+        },
+        orderBy: [{ published_at: 'asc' }, { title: 'asc' }],
+        include: outlineInclude,
+      });
+      const access = await Access.forRequest(request);
+      return { data: courses.map((c) => toCourseSummary(c, access)) };
+    },
+  );
+
+  app.get<{ Params: { slug: string } }>('/catalog/courses/:slug', { preHandler: optionalAuthenticate }, async (request, reply) => {
+    const course = await prisma.course.findUnique({ where: { slug: request.params.slug }, include: outlineInclude });
+    const access = await Access.forRequest(request);
+    if (!course || !visible(course, access)) return problem(reply, 404, 'Cursus niet gevonden.');
+    return toCourseDetail(course, access);
+  });
+
+  app.get<{ Params: { lesson_id: string } }>('/lessons/:lesson_id', { preHandler: authenticate }, async (request, reply) => {
+    const lesson = await prisma.lesson.findUnique({
+      where: { id: request.params.lesson_id },
+      include: {
+        asset: true,
+        attachments: { orderBy: { position: 'asc' }, include: { asset: true } },
+        module: { include: { course: { include: outlineInclude } } },
+      },
+    });
+    const access = await Access.forRequest(request);
+    const course = lesson?.module.course;
+    if (!lesson || !course || !visible(course, access)) return problem(reply, 404, 'Les niet gevonden.');
+    if (access.lessonLocked(course.id, lesson, lesson.module.drip_days)) {
+      const availableAt = access.hasCourse(course.id) ? access.moduleAvailableAt(course.id, lesson.module.drip_days) : null;
+      return problem(reply, 403, 'Geen toegang tot deze les.', {
+        detail: availableAt
+          ? `Deze module wordt beschikbaar op ${availableAt.toISOString()}.`
+          : 'Deze les zit niet in je abonnement of inschrijving.',
+      });
+    }
+
+    const order = course.modules.flatMap((m) => m.lessons.map((l) => l.id));
+    const i = order.indexOf(lesson.id);
+    const video =
+      lesson.type === 'video' && lesson.asset && playbackUrl(lesson.asset)
+        ? {
+            playback_url: playbackUrl(lesson.asset)!,
+            duration_seconds: lesson.asset.duration_seconds ?? lesson.duration_minutes * 60,
+            transcript: lesson.asset.transcript,
+          }
+        : null;
+
+    const result: S['Lesson'] = {
+      id: lesson.id,
+      course_id: course.id,
+      course_slug: course.slug,
+      module_id: lesson.module_id,
+      title: lesson.title,
+      type: lesson.type,
+      duration_minutes: lesson.duration_minutes,
+      is_preview: lesson.is_preview,
+      body: lesson.body,
+      video,
+      attachments: lesson.attachments
+        .filter((a) => a.asset.storage_url)
+        .map((a) => ({ name: a.asset.name, url: a.asset.storage_url!, type: a.asset.type })),
+      tool_code: (lesson.tool_code as S['ToolCode'] | null) ?? null,
+      quiz_id: null,
+      prev_lesson_id: i > 0 ? order[i - 1]! : null,
+      next_lesson_id: i >= 0 && i < order.length - 1 ? order[i + 1]! : null,
+      progress: null,
+    };
+    return result;
+  });
+};

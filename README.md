@@ -150,7 +150,17 @@ Daarna kan die admin anderen aanmaken of rollen geven via `/admin/users`.
 - `src/routes/not-implemented.ts` registreert elk pad uit het contract dat nog geen route heeft, met `501 Nog niet geïmplementeerd`. Een test controleert dat elk pad uit het contract bestaat.
 - Een endpoint bouwen = een route toevoegen in `src/routes/`; de 501 verdwijnt dan vanzelf.
 
-Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`, `/me/profile`, `/me/consents`, `/admin/users`, `/admin/roles` en `/admin/investor-profiles` werken; de rest geeft 501. Volgende stappen: catalogus en cursusbeheer, dan lessen en voortgang, dan Stripe.
+Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`, `/me/profile`, `/me/consents`, `/me/enrollments`, `/admin/users`, `/admin/roles`, `/admin/investor-profiles`, het contentbeheer (`/admin/courses`, `/admin/modules`, `/admin/lessons`, `/admin/assets`), `/admin/enrollments`, de cursuscatalogus (`/catalog/courses`) en `GET /lessons/{id}` werken; de rest geeft 501. Volgende stappen: leertrajecten, dan Stripe.
+
+### Cursussen, lessen en toegang
+
+- **Beheer** (`/admin/courses`, `/admin/modules`, `/admin/lessons`, `/admin/assets`) mag voor de rollen `admin` en `instructor`. Inschrijvingen beheren (`/admin/enrollments`) enkel voor `admin`.
+- **Volgorde:** stuur `position` mee bij aanmaken of wijzigen om een module of les op die plaats te zetten; de rest schuift op en blijft 1, 2, 3, ... zonder gaten. Zonder `position` komt een nieuwe module of les achteraan. Een les of module verplaatsen naar een andere module of cursus kan met `module_id` of `course_id`.
+- **Slug:** zonder `slug` maakt de backend er een uit de titel (`etfs-van-nul-tot-portefeuille`, bij een dubbele `-2`). `estimated_minutes` is altijd de som van de lesduren.
+- **Publiceren:** `PATCH /admin/courses/{id}` met `status: published`; kan pas als de cursus minstens één les heeft. `published_at` wordt dan gezet. Verwijderen kan niet zodra er inschrijvingen of voortgang aan hangen (409): archiveer dan (`archived`). Een gearchiveerde cursus verdwijnt uit de catalogus maar blijft open voor wie toegang had.
+- **Video:** een videoles wijst met `asset_id` naar een asset van het type `video`. De afspeel-URL is voorlopig `storage_url`, of voor Vimeo en Mux de standaard-URL uit `provider_id`; ondertekende URL's komen met de koppeling met de videoprovider. Bijlagen gaan via `attachment_asset_ids` (tabel `lesson_attachments`).
+- **Toegang:** een cursist heeft toegang tot een cursus via een actieve inschrijving op die cursus of op een leertraject waar ze in zit (status `active` en geen verlopen `expires_at`). Inkijklessen (`is_preview`) zijn voor iedereen open. `drip_days` op een module houdt ze dicht tot zoveel dagen na de start van de inschrijving. `admin` en `instructor` zien alles, ook concepten.
+- Nieuwe tabellen naast het datamodel: `lesson_attachments` en `course_investor_profiles` (voor `attachment_asset_ids` en `investor_profile_ids` in het contract).
 
 ### Inloggen en sessies
 

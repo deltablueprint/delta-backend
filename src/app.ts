@@ -11,6 +11,9 @@ import { notImplementedRoutes } from './routes/not-implemented.js';
 import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
 import { adminUserRoutes } from './routes/admin-users.js';
+import { adminContentRoutes } from './routes/admin-content.js';
+import { adminEnrollmentRoutes, myEnrollmentRoutes } from './routes/enrollments.js';
+import { learningRoutes } from './routes/learning.js';
 import { authPlugin } from './lib/auth.js';
 import { LogMailer, type Mailer } from './lib/mailer.js';
 import { problem } from './lib/problem.js';
@@ -47,6 +50,10 @@ export async function buildApp(opts: { logger?: boolean; mailer?: Mailer } = {})
       await v1.register(authRoutes);
       await v1.register(meRoutes);
       await v1.register(adminUserRoutes);
+      await v1.register(adminContentRoutes);
+      await v1.register(adminEnrollmentRoutes);
+      await v1.register(myEnrollmentRoutes);
+      await v1.register(learningRoutes);
       // Altijd als laatste: vult de rest van het contract met 501.
       await v1.register(notImplementedRoutes);
     },
