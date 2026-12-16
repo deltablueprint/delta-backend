@@ -46,6 +46,25 @@ describe('app', async () => {
     expect(checked).toBeGreaterThan(10);
   });
 
+  it('laat de frontend via CORS elke methode uit het contract gebruiken', async () => {
+    for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+      const res = await app.inject({
+        method: 'OPTIONS',
+        url: '/v1/me',
+        headers: {
+          origin: 'http://localhost:5173',
+          'access-control-request-method': method,
+          'access-control-request-headers': 'content-type,authorization',
+        },
+      });
+      expect(res.statusCode, method).toBe(204);
+      expect(res.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+      expect(String(res.headers['access-control-allow-methods']).split(/,\s*/), method).toContain(method);
+    }
+    const res = await app.inject({ method: 'GET', url: '/v1/health', headers: { origin: 'http://localhost:5173' } });
+    expect(String(res.headers['access-control-expose-headers'])).toContain('Retry-After');
+  });
+
   it('geeft 404 als problem+json voor onbekende paden', async () => {
     const res = await app.inject({ method: 'GET', url: '/v1/bestaat-niet' });
     expect(res.statusCode).toBe(404);
