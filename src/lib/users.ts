@@ -16,6 +16,11 @@ export type FullUser = Prisma.UserGetPayload<{ include: typeof userInclude }>;
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
+/** Hoe een gebruiker kan inloggen (LoginMethod in het contract). */
+export function loginMethods(u: { password_hash: string | null; google_sub: string | null }): S['LoginMethod'][] {
+  return [...(u.password_hash ? (['password'] as const) : []), ...(u.google_sub ? (['google'] as const) : [])];
+}
+
 const ROLE_ORDER: RoleName[] = ['admin', 'instructor', 'support', 'learner'];
 const roleNames = (u: FullUser) =>
   u.roles.map((r) => r.role.name).sort((a, b) => ROLE_ORDER.indexOf(a) - ROLE_ORDER.indexOf(b));
@@ -47,6 +52,7 @@ export function toMe(u: FullUser): S['Me'] {
     roles: roleNames(u),
     profile: toProfile(u.profile),
     needs_consent: needsConsent(u.consents),
+    login_methods: loginMethods(u),
   };
 }
 
@@ -64,6 +70,7 @@ export function toAdminUser(u: FullUser | Omit<FullUser, 'profile' | 'consents'>
     status: u.status,
     roles: roleNames(u as FullUser),
     last_login_at: u.last_login_at?.toISOString() ?? null,
+    login_methods: loginMethods(u),
     created_at: u.created_at.toISOString(),
     updated_at: u.updated_at.toISOString(),
   };
