@@ -115,6 +115,7 @@ export function toAdminCourse(c: AdminCourseRow): S['AdminCourse'] {
     module_count: c.modules.length,
     lesson_count: c.modules.reduce((n, m) => n + m._count.lessons, 0),
     published_at: c.published_at?.toISOString() ?? null,
+    is_sequential: c.is_sequential,
     investor_profile_ids: c.investor_profiles.map((p) => p.investor_profile_id).sort(),
     created_at: c.created_at.toISOString(),
     updated_at: c.updated_at.toISOString(),

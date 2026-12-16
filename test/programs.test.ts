@@ -324,3 +324,84 @@ describe('dashboard: actief leertraject', () => {
     expect(expectContract(await get('/me/dashboard', learner), 'getMyDashboard', 200).active_program).toBeNull();
   });
 });
+
+describe('volgorde afdwingen: leertraject', () => {
+  it('blokkeert lessen van een cursus die in een sequentieel traject nog niet aan de beurt is', async () => {
+    const a = await createCourse({ modules: [[5]] });
+    const b = await createCourse({ modules: [[5, 5]] });
+    const program = await createProgram([a.course.id, b.course.id]);
+    await enrollInProgram(program.id);
+
+    const res = expectContract(await get(`/lessons/${b.lessons[1]!.id}`, learner), 'getLesson', 403);
+    expect(res.detail).toMatch(/leertraject/);
+    expectContract(await put(`/lessons/${b.lessons[1]!.id}/progress`, { status: 'completed' }, learner), 'updateLessonProgress', 403);
+    // Inkijkles blijft open, en de inhoudstafel toont het slot.
+    expectContract(await get(`/lessons/${b.lessons[0]!.id}`, learner), 'getLesson', 200);
+    const outline = expectContract(await get(`/catalog/courses/${b.course.slug}`, learner), 'getCatalogCourse', 200);
+    expect(outline.modules[0].lessons.map((l: { locked: boolean }) => l.locked)).toEqual([false, true]);
+
+    await complete([a.lessons[0]!.id]);
+    expectContract(await get(`/lessons/${b.lessons[1]!.id}`, learner), 'getLesson', 200);
+  });
+
+  it('laat alles open bij een vrij traject, en bij een eigen inschrijving op de cursus', async () => {
+    const a = await createCourse({ modules: [[5]] });
+    const b = await createCourse({ modules: [[5, 5]] });
+    const free = await createProgram([a.course.id, b.course.id], { title: 'Vrij', is_sequential: false });
+    await enrollInProgram(free.id);
+    expectContract(await get(`/lessons/${b.lessons[1]!.id}`, learner), 'getLesson', 200);
+
+    const other = (await createUser({ email: 'jan@example.com' })).id;
+    const jan = bearer((await login(app, 'jan@example.com')).access_token);
+    const strict = await createProgram([a.course.id, b.course.id], { title: 'Streng' });
+    await enrollInProgram(strict.id, other);
+    expectContract(await get(`/lessons/${b.lessons[1]!.id}`, jan), 'getLesson', 403);
+    await prisma.enrollment.create({ data: { user_id: other, target_type: 'course', target_id: b.course.id, source: 'manual' } });
+    expectContract(await get(`/lessons/${b.lessons[1]!.id}`, jan), 'getLesson', 200);
+  });
+
+  it('staff ziet alles', async () => {
+    const a = await createCourse({ modules: [[5]] });
+    const b = await createCourse({ modules: [[5, 5]] });
+    await createProgram([a.course.id, b.course.id]);
+    expectContract(await get(`/lessons/${b.lessons[1]!.id}`, admin), 'getLesson', 200);
+  });
+});
+
+describe('volgorde afdwingen: lessen in een cursus', () => {
+  it('beheer zet is_sequential, standaard vrij', async () => {
+    const created = expectContract(await post('/admin/courses', { title: 'Opties' }), 'adminCreateCourse', 201);
+    expect(created.is_sequential).toBe(false);
+    const updated = expectContract(await patch(`/admin/courses/${created.id}`, { is_sequential: true }), 'adminUpdateCourse', 200);
+    expect(updated.is_sequential).toBe(true);
+    const copy = expectContract(await post(`/admin/courses/${created.id}/duplicate`, {}), 'adminDuplicateCourse', 201);
+    expect(copy.is_sequential).toBe(true);
+  });
+
+  it('opent een les pas als de vorige voltooid is; inkijklessen en gestarte lessen blijven open', async () => {
+    const { course, lessons } = await createCourse({ modules: [[5, 5], [5]] });
+    await prisma.course.update({ where: { id: course.id }, data: { is_sequential: true } });
+    await prisma.enrollment.create({ data: { user_id: learnerId, target_type: 'course', target_id: course.id, source: 'manual' } });
+    const locks = async () =>
+      expectContract(await get(`/catalog/courses/${course.slug}`, learner), 'getCatalogCourse', 200)
+        .modules.flatMap((m: { lessons: { locked: boolean }[] }) => m.lessons.map((l) => l.locked));
+
+    // Les 1 is een inkijkles en dus open; les 2 wacht tot les 1 voltooid is.
+    expect(await locks()).toEqual([false, true, true]);
+    const res = expectContract(await get(`/lessons/${lessons[1]!.id}`, learner), 'getLesson', 403);
+    expect(res.detail).toMatch(/vorige lessen/);
+
+    await complete([lessons[0]!.id]);
+    expect(await locks()).toEqual([false, false, true]);
+    await put(`/lessons/${lessons[1]!.id}/progress`, { percent_watched: 30 }, learner); // gestart, niet af
+    expect(await locks()).toEqual([false, false, true]);
+    await complete([lessons[1]!.id]);
+    expect(await locks()).toEqual([false, false, false]);
+
+    // Een vrije cursus heeft geen slot.
+    await prisma.course.update({ where: { id: course.id }, data: { is_sequential: false } });
+    const free = await createCourse({ modules: [[5, 5]] });
+    await prisma.enrollment.create({ data: { user_id: learnerId, target_type: 'course', target_id: free.course.id, source: 'manual' } });
+    expectContract(await get(`/lessons/${free.lessons[1]!.id}`, learner), 'getLesson', 200);
+  });
+});

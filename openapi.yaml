@@ -1831,9 +1831,13 @@ components:
       allOf:
         - $ref: '#/components/schemas/CourseSummary'
         - type: object
-          required: [description, modules]
+          required: [description, is_sequential, modules]
           properties:
             description: { type: string, example: Een praktische cursus over indexbeleggen. }
+            is_sequential:
+              type: boolean
+              description: true als de lessen in volgorde afgewerkt moeten worden; de backend dwingt dat af.
+              example: false
             last_lesson_id: { type: [string, 'null'], format: uuid, description: Voor "Ga verder". }
             modules:
               type: array
@@ -1862,7 +1866,13 @@ components:
         position: { type: integer, example: 1 }
         duration_minutes: { type: integer, example: 8 }
         is_preview: { type: boolean, example: true }
-        locked: { type: boolean, example: false }
+        locked:
+          type: boolean
+          description: |
+            true als de les niet geopend kan worden: geen toegang, module nog dicht door drip, cursus nog niet
+            aan de beurt in een sequentieel leertraject, of (bij een sequentiële cursus) een vorige les nog niet voltooid.
+            Inkijklessen en lessen die al gestart zijn, blijven open.
+          example: false
         completed: { type: boolean, example: true }
     Lesson:
       type: object
@@ -2118,7 +2128,7 @@ components:
     AdminCourse:
       allOf:
         - type: object
-          required: [id, title, slug, level, status, estimated_minutes, module_count, lesson_count, published_at]
+          required: [id, title, slug, level, status, estimated_minutes, module_count, lesson_count, published_at, is_sequential]
           properties:
             id: { type: string, format: uuid }
             title: { type: string, example: "ETF's van nul tot portefeuille" }
@@ -2132,6 +2142,7 @@ components:
             module_count: { type: integer, readOnly: true, example: 3 }
             lesson_count: { type: integer, readOnly: true, example: 10 }
             published_at: { type: [string, 'null'], format: date-time, readOnly: true }
+            is_sequential: { type: boolean, description: 'Lessen in volgorde afwerken (true) of vrij (false, standaard).', example: false }
             investor_profile_ids:
               type: array
               items: { type: string, format: uuid }
@@ -2146,6 +2157,7 @@ components:
         cover_image: { type: [string, 'null'], format: uri }
         level: { $ref: '#/components/schemas/CourseLevel' }
         status: { $ref: '#/components/schemas/CourseStatus' }
+        is_sequential: { type: boolean, description: Lessen in volgorde afwerken. Standaard false (vrij). }
         investor_profile_ids:
           type: array
           items: { type: string, format: uuid }

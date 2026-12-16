@@ -238,6 +238,8 @@ model Course {
   cover_image       String?
   level             ExperienceLevel @default(beginner)
   estimated_minutes Int             @default(0)
+  // Niet in het oorspronkelijke datamodel: lessen in volgorde afwerken (true) of vrij (false).
+  is_sequential     Boolean         @default(false)
   status            CourseStatus    @default(draft)
   published_at      DateTime?
   created_at        DateTime        @default(now())

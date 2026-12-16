@@ -78,6 +78,7 @@ export class UserProgress {
   private constructor(
     private courses: Map<string, CourseProgress>,
     private completedLessons: Set<string>,
+    private startedLessons: Set<string> = new Set(),
   ) {}
 
   static empty() {
@@ -91,13 +92,16 @@ export class UserProgress {
       prisma.lessonProgress.findMany({
         where: {
           user_id: userId,
-          status: 'completed',
           ...(courseIds ? { lesson: { module: { course_id: { in: courseIds } } } } : {}),
         },
-        select: { lesson_id: true },
+        select: { lesson_id: true, status: true },
       }),
     ]);
-    return new UserProgress(new Map(courses.map((c) => [c.course_id, c])), new Set(lessons.map((l) => l.lesson_id)));
+    return new UserProgress(
+      new Map(courses.map((c) => [c.course_id, c])),
+      new Set(lessons.filter((l) => l.status === 'completed').map((l) => l.lesson_id)),
+      new Set(lessons.map((l) => l.lesson_id)),
+    );
   }
 
   /** null als de cursus nog niet gestart is (zoals het contract vraagt). */
@@ -111,6 +115,11 @@ export class UserProgress {
 
   lessonCompleted(lessonId: string): boolean {
     return this.completedLessons.has(lessonId);
+  }
+
+  /** Heeft de cursist deze les al geopend (gestart of voltooid)? */
+  lessonStarted(lessonId: string): boolean {
+    return this.startedLessons.has(lessonId);
   }
 
   all(): CourseProgress[] {

@@ -5,7 +5,7 @@ import { authenticate } from '../lib/auth.js';
 import { Access } from '../lib/access.js';
 import { UserProgress } from '../lib/progress.js';
 import { problem } from '../lib/problem.js';
-import { outlineInclude, toCourseSummary, type OutlineCourse } from './learning.js';
+import { outlineInclude, sequenceLocks, toCourseSummary, type OutlineCourse } from './learning.js';
 import { programInclude, programPercent, programVisible, toProgramDetail } from './programs.js';
 
 type S = components['schemas'];
@@ -29,7 +29,7 @@ function continueLesson(course: OutlineCourse, progress: UserProgress, access: A
     position: next.l.position,
     duration_minutes: next.l.duration_minutes,
     is_preview: next.l.is_preview,
-    locked: access.lessonLocked(course.id, next.l, next.m.drip_days),
+    locked: access.lessonLocked(course.id, next.l, next.m.drip_days) || sequenceLocks(course, access, progress).has(next.l.id),
     completed: false,
   };
 }

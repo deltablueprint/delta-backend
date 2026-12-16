@@ -6,6 +6,7 @@ import { Access, optionalAuthenticate } from '../lib/access.js';
 import { uuidParam } from '../lib/listing.js';
 import { problem } from '../lib/problem.js';
 import { UserProgress } from '../lib/progress.js';
+import { programUnlocks } from '../lib/sequence.js';
 import { validationProblem, type FieldError } from '../lib/validation.js';
 import { outlineInclude, toCourseSummary, visible } from './learning.js';
 
@@ -32,25 +33,9 @@ function visibleItems(program: ProgramRow, access: Access) {
   return program.items.filter((i) => visible(i.course, access));
 }
 
-/**
- * Welke items open zijn. Een cursus die al gestart is, blijft open. Met unlock_after opent een item
- * als die cursus af is; anders, bij is_sequential, als alle vorige verplichte items af zijn.
- * Enkel informatief voor de frontend: lessen openen hangt af van de inschrijving, niet van deze volgorde.
- */
+/** Welke items open zijn; zie programUnlocks. Het traject zelf telt mee voor unlock_after. */
 export function unlockedItems(program: ProgramRow, items: ProgramRow['items'], progress: UserProgress): Map<string, boolean> {
-  const done = (courseId: string) => progress.percent(courseId) === 100;
-  const courseOfItem = new Map(program.items.map((i) => [i.id, i.course_id]));
-  const result = new Map<string, boolean>();
-  items.forEach((item, index) => {
-    let open: boolean;
-    if (progress.percent(item.course_id) !== null) open = true;
-    else if (item.unlock_after_item_id && courseOfItem.has(item.unlock_after_item_id))
-      open = done(courseOfItem.get(item.unlock_after_item_id)!);
-    else if (program.is_sequential) open = items.slice(0, index).every((prev) => !prev.is_required || done(prev.course_id));
-    else open = true;
-    result.set(item.id, open);
-  });
-  return result;
+  return programUnlocks(program.is_sequential, items, (id) => progress.percent(id), program.items);
 }
 
 /**

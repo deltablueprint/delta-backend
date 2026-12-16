@@ -8,6 +8,7 @@ import { playbackUrl } from '../lib/content.js';
 import { enumParam, uuidParam, uuidPathParams } from '../lib/listing.js';
 import { problem } from '../lib/problem.js';
 import { validateBody, validationProblem, type FieldError } from '../lib/validation.js';
+import { sequentialLessonLocks } from '../lib/sequence.js';
 import { recomputeCourseProgress, toCourseProgress, toLessonProgress, UserProgress } from '../lib/progress.js';
 
 type S = components['schemas'];
@@ -35,6 +36,19 @@ export function visible(course: { id: string; status: string }, access: Access) 
   return access.staff; // concept: enkel als voorbeeld voor admin en instructor
 }
 
+/**
+ * Lessen die dicht zijn door de lesvolgorde van een sequentiële cursus. Leeg bij een vrije cursus,
+ * voor staff, en zonder toegang (dan is alles behalve de inkijklessen sowieso dicht).
+ */
+export function sequenceLocks(c: OutlineCourse, access: Access, progress: UserProgress): Set<string> {
+  if (!c.is_sequential || access.staff || !access.hasCourse(c.id)) return new Set();
+  return sequentialLessonLocks(
+    c.modules.flatMap((m) => m.lessons),
+    (id) => progress.lessonCompleted(id),
+    (id) => progress.lessonStarted(id),
+  );
+}
+
 export function toCourseSummary(c: OutlineCourse, access: Access, progress: UserProgress): S['CourseSummary'] {
   return {
     id: c.id,
@@ -51,9 +65,11 @@ export function toCourseSummary(c: OutlineCourse, access: Access, progress: User
 }
 
 function toCourseDetail(c: OutlineCourse, access: Access, progress: UserProgress): S['CourseDetail'] {
+  const sequence = sequenceLocks(c, access, progress);
   return {
     ...toCourseSummary(c, access, progress),
     description: c.description ?? '',
+    is_sequential: c.is_sequential,
     last_lesson_id: progress.lastLessonId(c.id),
     modules: c.modules.map((m) => ({
       id: m.id,
@@ -67,7 +83,7 @@ function toCourseDetail(c: OutlineCourse, access: Access, progress: UserProgress
         position: l.position,
         duration_minutes: l.duration_minutes,
         is_preview: l.is_preview,
-        locked: access.lessonLocked(c.id, l, m.drip_days),
+        locked: access.lessonLocked(c.id, l, m.drip_days) || sequence.has(l.id),
         completed: progress.lessonCompleted(l.id),
       })),
     })),
@@ -143,11 +159,20 @@ export const learningRoutes: FastifyPluginAsync = async (app) => {
     if (access.lessonLocked(course.id, lesson, lesson.module.drip_days)) {
       const availableAt = access.hasCourse(course.id) ? access.moduleAvailableAt(course.id, lesson.module.drip_days) : null;
       problem(reply, 403, 'Geen toegang tot deze les.', {
-        detail: availableAt
-          ? `Deze module wordt beschikbaar op ${availableAt.toISOString()}.`
-          : 'Deze les zit niet in je abonnement of inschrijving.',
+        detail: !access.hasCourse(course.id)
+          ? 'Deze les zit niet in je abonnement of inschrijving.'
+          : access.courseLockedByProgram(course.id)
+            ? 'Deze cursus opent pas als je de vorige cursussen in je leertraject afgewerkt hebt.'
+            : `Deze module wordt beschikbaar op ${availableAt!.toISOString()}.`,
       });
       return null;
+    }
+    if (course.is_sequential && !access.staff && !lesson.is_preview) {
+      const progress = await UserProgress.load(request.currentUser?.id ?? null, [course.id]);
+      if (sequenceLocks(course, access, progress).has(lesson.id)) {
+        problem(reply, 403, 'Geen toegang tot deze les.', { detail: 'Werk eerst de vorige lessen van deze cursus af.' });
+        return null;
+      }
     }
     return { lesson, course };
   }

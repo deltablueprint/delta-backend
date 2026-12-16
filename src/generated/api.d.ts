@@ -1325,6 +1325,11 @@ export interface components {
             /** @example Een praktische cursus over indexbeleggen. */
             description: string;
             /**
+             * @description true als de lessen in volgorde afgewerkt moeten worden; de backend dwingt dat af.
+             * @example false
+             */
+            is_sequential: boolean;
+            /**
              * Format: uuid
              * @description Voor "Ga verder".
              */
@@ -1357,7 +1362,12 @@ export interface components {
             duration_minutes: number;
             /** @example true */
             is_preview: boolean;
-            /** @example false */
+            /**
+             * @description true als de les niet geopend kan worden: geen toegang, module nog dicht door drip, cursus nog niet
+             *     aan de beurt in een sequentieel leertraject, of (bij een sequentiële cursus) een vorige les nog niet voltooid.
+             *     Inkijklessen en lessen die al gestart zijn, blijven open.
+             * @example false
+             */
             locked: boolean;
             /** @example true */
             completed: boolean;
@@ -1693,6 +1703,11 @@ export interface components {
             readonly lesson_count: number;
             /** Format: date-time */
             readonly published_at: string | null;
+            /**
+             * @description Lessen in volgorde afwerken (true) of vrij (false, standaard).
+             * @example false
+             */
+            is_sequential: boolean;
             investor_profile_ids?: string[];
         } & components["schemas"]["Timestamps"];
         AdminCourseInput: {
@@ -1704,6 +1719,8 @@ export interface components {
             cover_image?: string | null;
             level?: components["schemas"]["CourseLevel"];
             status?: components["schemas"]["CourseStatus"];
+            /** @description Lessen in volgorde afwerken. Standaard false (vrij). */
+            is_sequential?: boolean;
             investor_profile_ids?: string[];
         };
         AdminModule: {

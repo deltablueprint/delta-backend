@@ -133,6 +133,7 @@ export const adminContentRoutes: FastifyPluginAsync = async (app) => {
             cover_image: b.cover_image,
             level: b.level,
             status: b.status,
+            is_sequential: b.is_sequential,
             investor_profiles: { create: [...new Set(b.investor_profile_ids ?? [])].map((id) => ({ investor_profile_id: id })) },
           },
           include: adminCourseInclude,
@@ -187,6 +188,7 @@ export const adminContentRoutes: FastifyPluginAsync = async (app) => {
             cover_image: b.cover_image,
             level: b.level,
             status: b.status,
+            is_sequential: b.is_sequential,
             // Bij (her)publiceren wordt published_at gezet; terug naar concept laat de datum staan.
             ...(publishing ? { published_at: new Date() } : {}),
           },
@@ -236,6 +238,7 @@ export const adminContentRoutes: FastifyPluginAsync = async (app) => {
           cover_image: source.cover_image,
           level: source.level,
           estimated_minutes: source.estimated_minutes,
+          is_sequential: source.is_sequential,
           status: 'draft',
           investor_profiles: { create: source.investor_profiles.map((p) => ({ investor_profile_id: p.investor_profile_id })) },
         },

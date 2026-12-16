@@ -1,4 +1,8 @@
 -- Leertrajecten: status zoals bij cursussen (nieuw is een concept), en indexen voor de koppeling met cursussen.
+-- Cursussen: is_sequential om lessen in volgorde te laten afwerken (standaard vrij).
+-- AlterTable
+ALTER TABLE "courses" ADD COLUMN     "is_sequential" BOOLEAN NOT NULL DEFAULT false;
+
 -- AlterTable
 ALTER TABLE "learning_programs" ADD COLUMN     "published_at" TIMESTAMP(3),
 ADD COLUMN     "status" "CourseStatus" NOT NULL DEFAULT 'draft';
