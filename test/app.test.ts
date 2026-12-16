@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
-import { contractOperations } from '../src/lib/contract.js';
+import { contract, contractOperations } from '../src/lib/contract.js';
 
 describe('app', async () => {
   const app = await buildApp({ logger: false });
@@ -19,10 +19,34 @@ describe('app', async () => {
   });
 
   it('geeft 501 als problem+json voor wat nog niet gebouwd is', async () => {
-    const res = await app.inject({ method: 'GET', url: '/v1/me' });
+    const res = await app.inject({ method: 'GET', url: '/v1/me/dashboard' });
     expect(res.statusCode).toBe(501);
     expect(res.headers['content-type']).toContain('application/problem+json');
-    expect(res.json()).toMatchObject({ status: 501, operation_id: 'getMe' });
+    expect(res.json()).toMatchObject({ status: 501, operation_id: 'getMyDashboard' });
+  });
+
+  it('vraagt login voor elk gebouwd endpoint dat in het contract login vraagt', async () => {
+    const publicOps = new Set(
+      Object.values(contract.paths).flatMap((item) =>
+        Object.values(item).filter((op: any) => Array.isArray(op?.security) && op.security.length === 0).map((op) => op.operationId),
+      ),
+    );
+    let checked = 0;
+    for (const op of contractOperations()) {
+      if (publicOps.has(op.operationId)) continue;
+      const url = `/v1${op.path.replace(/:\w+/g, '00000000-0000-4000-8000-000000000000')}`;
+      const res = await app.inject({ method: op.method.toUpperCase() as 'GET', url, payload: op.method === 'get' || op.method === 'delete' ? undefined : {} });
+      if (res.statusCode === 501) continue;
+      checked++;
+      expect(res.statusCode, `${op.method} ${url}`).toBe(401);
+    }
+    expect(checked).toBeGreaterThan(10);
+  });
+
+  it('geeft 404 als problem+json voor onbekende paden', async () => {
+    const res = await app.inject({ method: 'GET', url: '/v1/bestaat-niet' });
+    expect(res.statusCode).toBe(404);
+    expect(res.headers['content-type']).toContain('application/problem+json');
   });
 
   it('serveert het contract', async () => {

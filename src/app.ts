@@ -8,9 +8,28 @@ import { contractPath, contractYaml } from './lib/contract.js';
 import { healthRoutes } from './routes/health.js';
 import { catalogRoutes } from './routes/catalog.js';
 import { notImplementedRoutes } from './routes/not-implemented.js';
+import { authRoutes } from './routes/auth.js';
+import { meRoutes } from './routes/me.js';
+import { adminUserRoutes } from './routes/admin-users.js';
+import { authPlugin } from './lib/auth.js';
+import { LogMailer, type Mailer } from './lib/mailer.js';
+import { problem } from './lib/problem.js';
 
-export async function buildApp(opts: { logger?: boolean } = {}) {
+export async function buildApp(opts: { logger?: boolean; mailer?: Mailer } = {}) {
   const app = Fastify({ logger: opts.logger ?? { level: config.logLevel }, trustProxy: true });
+  app.decorate('mailer', opts.mailer ?? new LogMailer(app.log));
+
+  // Alle fouten als application/problem+json, zoals het contract belooft.
+  app.setErrorHandler((err: { statusCode?: number; message: string }, request, reply) => {
+    const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
+    if (status >= 500) request.log.error(err);
+    return problem(reply, status, status >= 500 ? 'Er ging iets mis.' : 'Ongeldig verzoek.', {
+      ...(status < 500 ? { detail: err.message } : {}),
+    });
+  });
+  app.setNotFoundHandler((_request, reply) => problem(reply, 404, 'Niet gevonden.'));
+
+  await app.register(authPlugin);
 
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cors, { origin: config.corsOrigins, credentials: true });
@@ -25,6 +44,9 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     async (v1) => {
       await v1.register(healthRoutes);
       await v1.register(catalogRoutes);
+      await v1.register(authRoutes);
+      await v1.register(meRoutes);
+      await v1.register(adminUserRoutes);
       // Altijd als laatste: vult de rest van het contract met 501.
       await v1.register(notImplementedRoutes);
     },

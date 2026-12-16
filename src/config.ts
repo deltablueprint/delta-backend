@@ -19,6 +19,15 @@ export const config = {
     'https://www.deltablueprint.nl',
   ]),
   logLevel: env.LOG_LEVEL ?? 'info',
+  // Levensduur van tokens, in seconden.
+  accessTokenTtl: Number(env.ACCESS_TOKEN_TTL ?? 15 * 60),
+  refreshTokenTtl: Number(env.REFRESH_TOKEN_TTL ?? 30 * 24 * 3600),
+  resetTokenTtl: Number(env.RESET_TOKEN_TTL ?? 60 * 60),
+  inviteTokenTtl: Number(env.INVITE_TOKEN_TTL ?? 7 * 24 * 3600),
+  // Pagina in de frontend waar de link uit de reset- en uitnodigingsmail naartoe gaat;
+  // de token komt erachter als ?token=...
+  passwordResetUrl: env.PASSWORD_RESET_URL ?? 'https://deltablueprint.nl/wachtwoord-instellen',
+  mailFrom: env.MAIL_FROM ?? 'Delta Blueprint <noreply@deltablueprint.nl>',
 };
 
 if (config.nodeEnv === 'production' && config.jwtSecret === 'dev-only-change-me') {
