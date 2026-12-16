@@ -28,6 +28,10 @@ export const config = {
   // de token komt erachter als ?token=...
   passwordResetUrl: env.PASSWORD_RESET_URL ?? 'https://deltablueprint.nl/wachtwoord-instellen',
   mailFrom: env.MAIL_FROM ?? 'Delta Blueprint <noreply@deltablueprint.nl>',
+  // OAuth-client-id('s) uit Google Cloud (komma-gescheiden). Leeg: Google-login staat uit (503).
+  googleClientIds: list(env.GOOGLE_CLIENT_ID, []),
+  // Beperkt pogingen op login, registratie, reset en Google-login per IP-adres.
+  rateLimitEnabled: (env.RATE_LIMIT_ENABLED ?? 'true') !== 'false',
 };
 
 if (config.nodeEnv === 'production' && config.jwtSecret === 'dev-only-change-me') {

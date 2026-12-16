@@ -147,6 +147,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inloggen of registreren met Google
+         * @description De frontend toont de knop "Inloggen met Google" (Google Identity Services) en stuurt
+         *     de ID-token (`credential`) die Google teruggeeft naar dit endpoint.
+         *
+         *     - Bestaat er al een account met dat Google-account: inloggen (200).
+         *     - Bestaat er een account met hetzelfde e-mailadres: Google wordt eraan gekoppeld en
+         *       de gebruiker is ingelogd (200).
+         *     - Anders wordt een nieuw cursistenaccount aangemaakt (201). Een nieuw account heeft nog
+         *       geen toestemmingen: `GET /me` geeft dan `needs_consent: true`, en de frontend toont
+         *       voorwaarden, privacy en risicodisclaimer voor de cursist verder kan.
+         *
+         *     Geeft 503 als Google-login op de server (nog) niet ingesteld is.
+         */
+        post: operations["loginWithGoogle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -521,6 +551,27 @@ export interface paths {
         };
         /** Beschikbare rollen */
         get: operations["adminListRoles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/audit-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Logboek van wijzigingen door beheerders
+         * @description Wie wat gewijzigd heeft in het beheer, nieuwste eerst. Alleen voor de rol `admin`.
+         *     Bij gegevens van een persoon (naam, e-mail) staat alleen welk veld wijzigde, niet de waarde.
+         */
+        get: operations["adminListAuditLog"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1013,6 +1064,11 @@ export interface components {
          */
         Locale: "nl" | "en";
         /**
+         * @example password
+         * @enum {string}
+         */
+        LoginMethod: "password" | "google";
+        /**
          * @example active
          * @enum {string}
          */
@@ -1126,6 +1182,14 @@ export interface components {
             /** Format: password */
             password: string;
         };
+        GoogleLoginRequest: {
+            /**
+             * @description De `credential` (ID-token) uit Google Identity Services.
+             * @example eyJhbGciOiJSUzI1NiJ9.mock.google
+             */
+            id_token: string;
+            locale?: components["schemas"]["Locale"];
+        };
         AuthTokens: {
             /** @example eyJhbGciOiJIUzI1NiJ9.mock.token */
             access_token: string;
@@ -1199,6 +1263,14 @@ export interface components {
              * @example false
              */
             needs_consent: boolean;
+            /**
+             * @description Hoe deze gebruiker kan inloggen. Zonder `password` toont de profielpagina "wachtwoord instellen" (via /auth/password-reset).
+             * @example [
+             *       "password",
+             *       "google"
+             *     ]
+             */
+            login_methods: components["schemas"]["LoginMethod"][];
         };
         MeUpdate: {
             first_name?: string;
@@ -1252,10 +1324,45 @@ export interface components {
             roles: components["schemas"]["RoleName"][];
             /** Format: date-time */
             last_login_at: string | null;
+            login_methods: components["schemas"]["LoginMethod"][];
         } & components["schemas"]["Timestamps"];
         AdminUserDetail: components["schemas"]["AdminUser"] & {
             profile: components["schemas"]["UserProfile"];
             consents: components["schemas"]["Consent"][];
+        };
+        /**
+         * @example user
+         * @enum {string}
+         */
+        AuditTargetType: "user" | "investor_profile";
+        AuditLogEntry: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Bv. user.created, user.updated, user.deleted, investor_profile.updated.
+             * @example user.updated
+             */
+            action: string;
+            /** @description De beheerder die de actie deed; null als die intussen verwijderd is. */
+            actor: {
+                /** Format: uuid */
+                id: string;
+                /** Format: email */
+                email: string;
+                first_name: string;
+                last_name: string;
+            } | null;
+            target_type: components["schemas"]["AuditTargetType"];
+            /** Format: uuid */
+            target_id: string;
+            /** @description Wat er wijzigde, bv. { "status": "blocked", "roles": ["learner"], "fields": ["email"] }. */
+            changes: {
+                [key: string]: unknown;
+            } | null;
+            /** @example 203.0.113.7 */
+            ip?: string | null;
+            /** Format: date-time */
+            created_at: string;
         };
         AdminUserCreate: {
             /** Format: email */
@@ -1967,6 +2074,26 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Te veel pogingen. Wacht het aantal seconden uit de header `Retry-After`. */
+        TooManyRequests: {
+            headers: {
+                /** @description Seconden tot een nieuwe poging kan. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Deze functie is op de server niet ingesteld of tijdelijk niet beschikbaar. */
+        ServiceUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
     };
     parameters: {
         Id: string;
@@ -2065,6 +2192,7 @@ export interface operations {
             };
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationError"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     login: {
@@ -2090,6 +2218,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     refreshToken: {
@@ -2160,6 +2289,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     confirmPasswordReset: {
@@ -2187,6 +2317,44 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["BadRequest"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    loginWithGoogle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Ingelogd met een bestaand account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthTokens"];
+                };
+            };
+            /** @description Nieuw account aangemaakt en ingelogd. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthTokens"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationError"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     getMe: {
@@ -2857,6 +3025,39 @@ export interface operations {
                     };
                 };
             };
+        };
+    };
+    adminListAuditLog: {
+        parameters: {
+            query?: {
+                /** @description Paginanummer, vanaf 1. */
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                /** @description Alleen acties van deze beheerder. */
+                actor_id?: string;
+                target_type?: components["schemas"]["AuditTargetType"];
+                target_id?: string;
+                action?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageEnvelope"] & {
+                        data?: components["schemas"]["AuditLogEntry"][];
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationError"];
         };
     };
     adminCreateInvestorProfile: {

@@ -203,3 +203,53 @@ describe('rollen en beleggersprofielen', () => {
     expectContract(missing, 'adminUpdateInvestorProfile', 404);
   });
 });
+
+describe('GET /admin/audit-log', () => {
+  it('logt wijzigingen door beheerders, zonder persoonsgegevens', async () => {
+    const created = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/admin/users',
+        headers: admin,
+        payload: { email: 'nieuw@example.com', first_name: 'Pieter', last_name: 'Jansen', send_invite: false },
+      })
+    ).json();
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/admin/users/${created.id}`,
+      headers: admin,
+      payload: { email: 'ander@example.com', status: 'blocked', roles: ['support'] },
+    });
+    await app.inject({ method: 'DELETE', url: `/v1/admin/users/${created.id}`, headers: admin });
+
+    const res = await app.inject({ method: 'GET', url: `/v1/admin/audit-log?target_id=${created.id}`, headers: admin });
+    const body = expectContract(res, 'adminListAuditLog', 200);
+    expect(body.meta.total).toBe(3);
+    expect(body.data.map((e: { action: string }) => e.action)).toEqual(['user.deleted', 'user.updated', 'user.created']);
+    const updated = body.data[1];
+    expect(updated.actor).toMatchObject({ id: adminId, email: 'admin@example.com' });
+    expect(updated.changes).toEqual({ status: 'blocked', roles: ['support'], fields: ['email'] });
+    expect(JSON.stringify(body)).not.toContain('ander@example.com');
+    expect(JSON.stringify(body)).not.toContain('nieuw@example.com');
+  });
+
+  it('filtert op beheerder en type, en weigert een cursist', async () => {
+    await app.inject({
+      method: 'POST',
+      url: '/v1/admin/investor-profiles',
+      headers: admin,
+      payload: { code: 'income', name: 'Inkomen', description: 'Regelmatig inkomen.' },
+    });
+    const res = await app.inject({
+      method: 'GET',
+      url: `/v1/admin/audit-log?actor_id=${adminId}&target_type=investor_profile`,
+      headers: admin,
+    });
+    expect(expectContract(res, 'adminListAuditLog', 200).data[0].action).toBe('investor_profile.created');
+    expectContract(await app.inject({ method: 'GET', url: '/v1/admin/audit-log?target_type=course', headers: admin }), 'adminListAuditLog', 422);
+
+    await createUser({ email: 'cursist@example.com' });
+    const learner = bearer((await login(app, 'cursist@example.com')).access_token);
+    expectContract(await app.inject({ method: 'GET', url: '/v1/admin/audit-log', headers: learner }), 'adminListAuditLog', 403);
+  });
+});

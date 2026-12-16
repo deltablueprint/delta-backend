@@ -23,6 +23,8 @@ declare module 'fastify' {
   }
   interface FastifyInstance {
     mailer: import('./mailer.js').Mailer;
+    /** null als GOOGLE_CLIENT_ID niet gezet is. */
+    googleVerifier: import('./google.js').GoogleVerifier | null;
   }
 }
 
