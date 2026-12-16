@@ -5,7 +5,8 @@ import { authenticate } from '../lib/auth.js';
 import { Access } from '../lib/access.js';
 import { UserProgress } from '../lib/progress.js';
 import { problem } from '../lib/problem.js';
-import { outlineInclude, toCourseSummary, type OutlineCourse } from './learning.js';
+import { outlineInclude, sequenceLocks, toCourseSummary, type OutlineCourse } from './learning.js';
+import { programInclude, programPercent, programVisible, toProgramDetail } from './programs.js';
 
 type S = components['schemas'];
 
@@ -28,9 +29,35 @@ function continueLesson(course: OutlineCourse, progress: UserProgress, access: A
     position: next.l.position,
     duration_minutes: next.l.duration_minutes,
     is_preview: next.l.is_preview,
-    locked: access.lessonLocked(course.id, next.l, next.m.drip_days),
+    locked: access.lessonLocked(course.id, next.l, next.m.drip_days) || sequenceLocks(course, access, progress).has(next.l.id),
     completed: false,
   };
+}
+
+/**
+ * Het leertraject voor het dashboard: van de trajecten waarin de cursist ingeschreven is, het
+ * traject dat nog niet af is en waarin het laatst iets gebeurde (of, zonder activiteit, het laatst
+ * gestarte). Zijn ze allemaal af, dan het laatst gestarte. null zonder inschrijving op een traject.
+ */
+async function activeProgram(access: Access, progress: UserProgress): Promise<S['Dashboard']['active_program']> {
+  const enrolled = access.enrolledPrograms();
+  if (!enrolled.length) return null;
+  const programs = (
+    await prisma.learningProgram.findMany({ where: { id: { in: enrolled.map((e) => e.program_id) } }, include: programInclude })
+  ).filter((p) => programVisible(p, access));
+  if (!programs.length) return null;
+
+  const lastActivity = new Map(progress.all().map((p) => [p.course_id, p.updated_at.getTime()]));
+  const startedAt = new Map(enrolled.map((e) => [e.program_id, e.started_at.getTime()]));
+  const ranked = programs
+    .map((p) => ({
+      p,
+      done: programPercent(p.items, progress) === 100,
+      activity: Math.max(0, ...p.items.map((i) => lastActivity.get(i.course_id) ?? 0)),
+      started: startedAt.get(p.id) ?? 0,
+    }))
+    .sort((a, b) => Number(a.done) - Number(b.done) || b.activity - a.activity || b.started - a.started);
+  return toProgramDetail(ranked[0]!.p, access, progress);
 }
 
 export const dashboardRoutes: FastifyPluginAsync = async (app) => {
@@ -93,8 +120,7 @@ export const dashboardRoutes: FastifyPluginAsync = async (app) => {
         minutes_learned: completedLessons.reduce((n, l) => n + l.lesson.duration_minutes, 0),
         courses_completed: coursesCompleted,
       },
-      // Leertrajecten zijn nog niet gebouwd; komt met /catalog/programs.
-      active_program: null,
+      active_program: await activeProgram(access, progress),
       recommended: recommendedRows
         .filter((c) => progress.percent(c.id) !== 100)
         .slice(0, 6)

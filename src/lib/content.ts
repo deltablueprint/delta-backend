@@ -31,6 +31,15 @@ export async function freeCourseSlug(tx: Tx, base: string): Promise<string> {
   for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
 }
 
+/** Zelfde voor leertrajecten (eigen slugs, los van de cursussen). */
+export async function freeProgramSlug(tx: Tx, base: string): Promise<string> {
+  const taken = new Set(
+    (await tx.learningProgram.findMany({ where: { slug: { startsWith: base } }, select: { slug: true } })).map((c) => c.slug),
+  );
+  if (!taken.has(base)) return base;
+  for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
 // ---------------------------------------------------------------- volgorde
 
 /**
@@ -106,6 +115,7 @@ export function toAdminCourse(c: AdminCourseRow): S['AdminCourse'] {
     module_count: c.modules.length,
     lesson_count: c.modules.reduce((n, m) => n + m._count.lessons, 0),
     published_at: c.published_at?.toISOString() ?? null,
+    is_sequential: c.is_sequential,
     investor_profile_ids: c.investor_profiles.map((p) => p.investor_profile_id).sort(),
     created_at: c.created_at.toISOString(),
     updated_at: c.updated_at.toISOString(),

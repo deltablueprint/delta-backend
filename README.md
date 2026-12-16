@@ -150,7 +150,7 @@ Daarna kan die admin anderen aanmaken of rollen geven via `/admin/users`.
 - `src/routes/not-implemented.ts` registreert elk pad uit het contract dat nog geen route heeft, met `501 Nog niet geïmplementeerd`. Een test controleert dat elk pad uit het contract bestaat.
 - Een endpoint bouwen = een route toevoegen in `src/routes/`; de 501 verdwijnt dan vanzelf.
 
-Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`, `/me/profile`, `/me/consents`, `/me/enrollments`, `/admin/users`, `/admin/roles`, `/admin/investor-profiles`, het contentbeheer (`/admin/courses`, `/admin/modules`, `/admin/lessons`, `/admin/assets`), `/admin/enrollments`, de cursuscatalogus (`/catalog/courses`), `GET /lessons/{id}`, `PUT /lessons/{id}/progress`, `/me/dashboard` (nog zonder leertraject), `/admin/course-progress` en `/admin/lesson-progress` werken; de rest geeft 501. Volgende stappen: leertrajecten, dan Stripe.
+Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`, `/me/profile`, `/me/consents`, `/me/enrollments`, `/admin/users`, `/admin/roles`, `/admin/investor-profiles`, het contentbeheer (`/admin/courses`, `/admin/modules`, `/admin/lessons`, `/admin/assets`), `/admin/enrollments`, de cursuscatalogus (`/catalog/courses`), `GET /lessons/{id}`, `PUT /lessons/{id}/progress`, `/me/dashboard`, `/admin/course-progress`, `/admin/lesson-progress`, de leertrajecten (`/admin/programs`, `/catalog/programs`) werken; de rest geeft 501. Stripe staat geparkeerd tot de vennootschap opgericht is: toegang geven gaat voorlopig manueel via `/admin/enrollments`.
 
 ### Cursussen, lessen en toegang
 
@@ -162,13 +162,24 @@ Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`
 - **Toegang:** een cursist heeft toegang tot een cursus via een actieve inschrijving op die cursus of op een leertraject waar ze in zit (status `active` en geen verlopen `expires_at`). Inkijklessen (`is_preview`) zijn voor iedereen open. `drip_days` op een module houdt ze dicht tot zoveel dagen na de start van de inschrijving. `admin` en `instructor` zien alles, ook concepten.
 - Nieuwe tabellen naast het datamodel: `lesson_attachments` en `course_investor_profiles` (voor `attachment_asset_ids` en `investor_profile_ids` in het contract).
 
+### Leertrajecten
+
+- Een leertraject bundelt cursussen in een volgorde, eventueel voor één beleggersprofiel (`investor_profile_id`). Beheer via `/admin/programs` (rollen `admin` en `instructor`).
+- **Cursussen zetten:** `PUT /admin/programs/{id}/items` met de cursussen in volgorde. Cursussen die blijven, houden hun item-id. `is_required: false` maakt een cursus optioneel. `unlock_after_course_id` moet een cursus zijn die eerder in de lijst staat (zo kan er geen kring ontstaan).
+- **Publiceren:** een nieuw traject is een concept. `PATCH` met `status: published` kan pas met minstens één gepubliceerde cursus en zonder conceptcursussen; zolang het gepubliceerd is, weigert `PUT .../items` conceptcursussen en een lege lijst. Verwijderen geeft 409 zodra er inschrijvingen of producten aan hangen: archiveer dan. `status` en `published_at` staan niet in het oorspronkelijke datamodel (migratie `0004`).
+- **Toegang:** een inschrijving op een traject (`/admin/enrollments` met `target_type: program`) geeft toegang tot alle cursussen erin.
+- **Vrij of sequentieel**, per traject met `is_sequential`. In een sequentieel traject (`unlocked` in `/catalog/programs/{slug}`): een gestarte cursus is altijd open; met `unlock_after` opent een cursus als die andere af is; anders als alle vorige verplichte cursussen af zijn. **De backend dwingt dit af:** de lessen van een cursus die nog niet aan de beurt is, geven 403 (behalve inkijklessen) en staan `locked` in de inhoudstafel. Een eigen inschrijving op de cursus, of een ander traject waarin ze wel open is, opent ze toch. Staff ziet alles.
+- **Lessen in volgorde**, per cursus met `is_sequential` (standaard vrij): een les opent pas als alle lessen ervoor voltooid zijn. Inkijklessen en lessen die al gestart zijn, blijven open. Ook dit geeft 403 en `locked`. De regels staan samen in `src/lib/sequence.ts`.
+- **Voortgang** van een traject: het gemiddelde van de verplichte cursussen, naar beneden afgerond; `null` zolang er niets gestart is. Een cursus die terug naar concept gaat, valt uit de cursistenweergave en telt niet mee.
+- **Dashboard:** `active_program` is het traject waarin de cursist ingeschreven is; bij meerdere het traject dat nog niet af is en waarin het laatst iets gebeurde.
+
 ### Voortgang
 
 - De lesspeler stuurt `PUT /lessons/{id}/progress`. Tijdens een video periodiek `last_position_seconds` en `percent_watched` (zonder `status`): een voltooide les blijft dan voltooid, en `percent_watched` onthoudt het hoogste percentage. "Markeer als voltooid" stuurt `status: completed`; `status: started` zet het vinkje weer af. Een les wordt niet vanzelf voltooid door ze uit te kijken.
 - Na elke update wordt `course_progress` herberekend: `percent_complete` = voltooide lessen / alle lessen, naar beneden afgerond (100 enkel als alles af is), `last_lesson_id` = de laatst bijgewerkte les (voor "Ga verder"), `completed_at` = moment waarop alles af was.
 - Komt er een les bij of gaat er een weg in het beheer, dan wordt de voortgang van iedereen in die cursus meteen herberekend; een afgewerkte cursus kan zo weer onder 100% zakken.
 - In de catalogus is `percent_complete` `null` zolang een cursist de cursus niet gestart heeft (en zonder login). `GET /lessons/{id}` geeft de eigen `progress` van die les.
-- `/me/dashboard` geeft "verder waar je bleef" (de laatst bijgewerkte cursus die niet af is, met de eerstvolgende niet-voltooide les), lessen en minuten geleerd (som van de duur van voltooide lessen), afgewerkte cursussen, en aanbevolen cursussen voor het beleggersprofiel. `active_program` is `null` tot de leertrajecten gebouwd zijn.
+- `/me/dashboard` geeft "verder waar je bleef" (de laatst bijgewerkte cursus die niet af is, met de eerstvolgende niet-voltooide les), lessen en minuten geleerd (som van de duur van voltooide lessen), afgewerkte cursussen, en aanbevolen cursussen voor het beleggersprofiel. `active_program`: zie Leertrajecten.
 - Het beheer leest voortgang via `/admin/course-progress` en `/admin/lesson-progress` (rollen `admin`, `instructor` en `support`).
 
 ### Inloggen en sessies

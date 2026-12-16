@@ -3,6 +3,7 @@ import type { RoleName } from '@prisma/client';
 import type { components } from '../generated/api.js';
 import { prisma } from '../db.js';
 import { authenticate } from './auth.js';
+import { programUnlocks } from './sequence.js';
 
 type S = components['schemas'];
 
@@ -26,6 +27,8 @@ export class Access {
     readonly userId: string | null,
     readonly staff: boolean,
     private courses: Map<string, CourseAccess>,
+    private programs: Map<string, CourseAccess> = new Map(),
+    private lockedByProgram: Set<string> = new Set(),
   ) {}
 
   static anonymous() {
@@ -45,27 +48,83 @@ export class Access {
       orderBy: { started_at: 'asc' },
     });
     const programIds = enrollments.filter((e) => e.target_type === 'program').map((e) => e.target_id);
-    const items = programIds.length
-      ? await prisma.programItem.findMany({ where: { program_id: { in: programIds } }, select: { program_id: true, course_id: true } })
+    const programRows = programIds.length
+      ? await prisma.learningProgram.findMany({
+          where: { id: { in: programIds } },
+          select: {
+            id: true,
+            is_sequential: true,
+            items: {
+              orderBy: { position: 'asc' },
+              select: { id: true, program_id: true, course_id: true, is_required: true, unlock_after_item_id: true, course: { select: { status: true } } },
+            },
+          },
+        })
       : [];
+    const items = programRows.flatMap((p) => p.items);
 
     const courses = new Map<string, CourseAccess>();
-    const add = (courseId: string, e: (typeof enrollments)[number]) => {
-      const cur = courses.get(courseId);
+    const programs = new Map<string, CourseAccess>();
+    const add = (map: Map<string, CourseAccess>, id: string, e: (typeof enrollments)[number]) => {
+      const cur = map.get(id);
       if (!cur) {
-        courses.set(courseId, { enrollment_id: e.id, expires_at: e.expires_at, started_at: e.started_at });
+        map.set(id, { enrollment_id: e.id, expires_at: e.expires_at, started_at: e.started_at });
         return;
       }
       // De vroegste start telt voor drip; de langst geldige inschrijving wordt getoond.
       const startedAt = e.started_at < cur.started_at ? e.started_at : cur.started_at;
       const longer = cur.expires_at !== null && (e.expires_at === null || e.expires_at > cur.expires_at);
-      courses.set(courseId, longer ? { enrollment_id: e.id, expires_at: e.expires_at, started_at: startedAt } : { ...cur, started_at: startedAt });
+      map.set(id, longer ? { enrollment_id: e.id, expires_at: e.expires_at, started_at: startedAt } : { ...cur, started_at: startedAt });
     };
     for (const e of enrollments) {
-      if (e.target_type === 'course') add(e.target_id, e);
-      else for (const item of items) if (item.program_id === e.target_id) add(item.course_id, e);
+      if (e.target_type === 'course') add(courses, e.target_id, e);
+      else {
+        add(programs, e.target_id, e);
+        for (const item of items) if (item.program_id === e.target_id) add(courses, item.course_id, e);
+      }
     }
-    return new Access(userId, roles.some((r) => STAFF_ROLES.includes(r)), courses);
+    const staff = roles.some((r) => STAFF_ROLES.includes(r));
+    const locked = staff ? new Set<string>() : await Access.coursesLockedByProgram(userId, enrollments, programRows);
+    return new Access(userId, staff, courses, programs, locked);
+  }
+
+  /**
+   * Cursussen die de cursist enkel via een leertraject heeft, waar ze nog niet aan de beurt zijn
+   * (sequentieel traject of unlock_after). Een eigen inschrijving op de cursus, of één traject
+   * waarin ze wel open is, volstaat om ze te openen.
+   */
+  private static async coursesLockedByProgram(
+    userId: string,
+    enrollments: { target_type: string; target_id: string }[],
+    programRows: {
+      id: string;
+      is_sequential: boolean;
+      items: { id: string; course_id: string; is_required: boolean; unlock_after_item_id: string | null; course: { status: string } }[];
+    }[],
+  ): Promise<Set<string>> {
+    if (!programRows.length) return new Set();
+    const direct = new Set(enrollments.filter((e) => e.target_type === 'course').map((e) => e.target_id));
+    const courseIds = [...new Set(programRows.flatMap((p) => p.items.map((i) => i.course_id)))];
+    const percents = new Map(
+      (
+        await prisma.courseProgress.findMany({
+          where: { user_id: userId, course_id: { in: courseIds } },
+          select: { course_id: true, percent_complete: true },
+        })
+      ).map((c) => [c.course_id, c.percent_complete]),
+    );
+    const open = new Set<string>();
+    const inProgram = new Set<string>();
+    for (const p of programRows) {
+      // Zoals de cursist het traject ziet: conceptcursussen tellen niet mee.
+      const visible = p.items.filter((i) => i.course.status !== 'draft');
+      const unlocks = programUnlocks(p.is_sequential, visible, (id) => percents.get(id) ?? null, p.items);
+      for (const i of visible) {
+        inProgram.add(i.course_id);
+        if (unlocks.get(i.id)) open.add(i.course_id);
+      }
+    }
+    return new Set([...inProgram].filter((id) => !direct.has(id) && !open.has(id)));
   }
 
   hasCourse(courseId: string): boolean {
@@ -76,6 +135,22 @@ export class Access {
     const a = this.courses.get(courseId);
     if (a) return { has_access: true, enrollment_id: a.enrollment_id, expires_at: a.expires_at?.toISOString() ?? null };
     return { has_access: this.staff, enrollment_id: null, expires_at: null };
+  }
+
+  hasProgram(programId: string): boolean {
+    return this.staff || this.programs.has(programId);
+  }
+
+  /** Toegang tot een leertraject: enkel via een inschrijving op het traject zelf. */
+  programInfo(programId: string): S['AccessInfo'] {
+    const a = this.programs.get(programId);
+    if (a) return { has_access: true, enrollment_id: a.enrollment_id, expires_at: a.expires_at?.toISOString() ?? null };
+    return { has_access: this.staff, enrollment_id: null, expires_at: null };
+  }
+
+  /** De leertrajecten met een actieve inschrijving, met de start van die inschrijving. */
+  enrolledPrograms(): { program_id: string; started_at: Date }[] {
+    return [...this.programs.entries()].map(([program_id, a]) => ({ program_id, started_at: a.started_at }));
   }
 
   /**
@@ -90,10 +165,19 @@ export class Access {
     return at > now ? at : null;
   }
 
-  /** Mag deze les geopend worden? Inkijklessen altijd; anders toegang tot de cursus en geen drip. */
+  /** Is deze cursus nog dicht omdat ze in het leertraject nog niet aan de beurt is? */
+  courseLockedByProgram(courseId: string): boolean {
+    return this.lockedByProgram.has(courseId);
+  }
+
+  /**
+   * Mag deze les geopend worden? Inkijklessen altijd; anders toegang tot de cursus, aan de beurt
+   * in het leertraject en geen drip. De lesvolgorde binnen een cursus komt in learning.ts.
+   */
   lessonLocked(courseId: string, lesson: { is_preview: boolean }, dripDays: number | null): boolean {
     if (this.staff || lesson.is_preview) return false;
     if (!this.courses.has(courseId)) return true;
+    if (this.lockedByProgram.has(courseId)) return true;
     return this.moduleAvailableAt(courseId, dripDays) !== null;
   }
 }
