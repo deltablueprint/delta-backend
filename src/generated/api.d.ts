@@ -147,6 +147,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/consent-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Huidige versies van voorwaarden, privacy, risicodisclaimer en marketing
+         * @description Publiek, zodat de registratiepagina de juiste `accepted_terms_version` en
+         *     `accepted_privacy_version` kan meesturen zonder dat de frontend de versies
+         *     zelf moet bijhouden. Dezelfde versies als `current_version` in `GET /me/consents`.
+         */
+        get: operations["listConsentDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -1037,6 +1059,21 @@ export interface components {
          * @enum {string}
          */
         ConsentType: "terms" | "privacy" | "marketing" | "risk_disclaimer";
+        ConsentDocument: {
+            type: components["schemas"]["ConsentType"];
+            /** @example v1 */
+            current_version: string;
+            /**
+             * @description true als de gebruiker deze versie moet aanvaarden om het platform te gebruiken.
+             * @example true
+             */
+            required: boolean;
+            /**
+             * Format: uri
+             * @example https://deltablueprint.nl/voorwaarden
+             */
+            document_url: string;
+        };
         /**
          * @example published
          * @enum {string}
@@ -2187,6 +2224,28 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["BadRequest"];
+        };
+    };
+    listConsentDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ConsentDocument"][];
+                    };
+                };
+            };
         };
     };
     getMe: {
