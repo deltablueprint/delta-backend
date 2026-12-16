@@ -27,7 +27,8 @@ describe('POST /auth/register', () => {
     expect(tokens.expires_in).toBe(900);
 
     const me = expectContract(await app.inject({ method: 'GET', url: '/v1/me', headers: bearer(tokens.access_token) }), 'getMe', 200);
-    expect(me).toMatchObject({ email: 'lotte.peeters@example.com', roles: ['learner'], needs_consent: false, locale: 'nl' });
+    // De risicodisclaimer is verplicht en wordt na registratie apart aanvaard.
+    expect(me).toMatchObject({ email: 'lotte.peeters@example.com', roles: ['learner'], needs_consent: true, locale: 'nl' });
 
     const consents = await prisma.consent.findMany({ where: { user_id: me.id } });
     expect(consents.map((c) => c.type).sort()).toEqual(['marketing', 'privacy', 'terms']);

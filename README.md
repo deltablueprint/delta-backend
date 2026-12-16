@@ -161,7 +161,7 @@ Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`
 - Wachtwoorden: scrypt uit Node zelf, minstens 10 tekens (zoals het contract).
 - Wachtwoord vergeten en uitnodigingen van een admin gebruiken dezelfde link: `PASSWORD_RESET_URL?token=...`, die de frontend naar `POST /auth/password-reset/confirm` stuurt. Resetlinks zijn 1 uur geldig, uitnodigingen 7 dagen.
 - **Mail:** er is nog geen mailprovider. `LogMailer` schrijft de mails naar het log; vervang hem via `buildApp({ mailer })`.
-- **Toestemmingen:** de huidige versies en welke verplicht zijn staan in `src/lib/consents.ts` (nu `terms` en `privacy` verplicht, versie `v1`).
+- **Toestemmingen:** de huidige versies en welke verplicht zijn staan in `src/lib/consents.ts` (nu `terms`, `privacy` en `risk_disclaimer` verplicht, versie `v1`). De tekst van de risicodisclaimer staat in [`docs/juridisch/risicodisclaimer-v1.md`](docs/juridisch/risicodisclaimer-v1.md). Registreren legt voorwaarden en privacy vast; de frontend toont daarna de disclaimer zolang `needs_consent` true is, en stuurt de aanvaarding naar `POST /me/consents`. Elke aanvaarding wordt bewaard met versie en tijdstip.
 - Request bodies worden gevalideerd met de schema's uit `openapi.yaml` zelf; de tests controleren elk antwoord tegen het contract.
 
 ---

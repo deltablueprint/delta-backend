@@ -76,8 +76,15 @@ describe('/me/consents', () => {
       const res = await app.inject({ method: 'POST', url: '/v1/me/consents', headers: auth, payload: { type, version: 'v1' } });
       expectContract(res, 'acceptConsent', 201);
     }
-    const me = (await app.inject({ method: 'GET', url: '/v1/me', headers: auth })).json();
-    expect(me.needs_consent).toBe(false);
+    // Zonder risicodisclaimer nog niet in orde.
+    expect((await app.inject({ method: 'GET', url: '/v1/me', headers: auth })).json().needs_consent).toBe(true);
+
+    const res = await app.inject({ method: 'POST', url: '/v1/me/consents', headers: auth, payload: { type: 'risk_disclaimer', version: 'v1' } });
+    expect(expectContract(res, 'acceptConsent', 201)).toMatchObject({ type: 'risk_disclaimer', version: 'v1' });
+    expect((await app.inject({ method: 'GET', url: '/v1/me', headers: auth })).json().needs_consent).toBe(false);
+
+    const after = (await app.inject({ method: 'GET', url: '/v1/me/consents', headers: auth })).json();
+    expect(after.data.find((c: { type: string }) => c.type === 'risk_disclaimer')).toMatchObject({ required: true, accepted_version: 'v1' });
   });
 
   it('weigert een andere versie dan de huidige', async () => {

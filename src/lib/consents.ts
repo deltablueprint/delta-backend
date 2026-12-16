@@ -8,7 +8,8 @@ import type { ConsentType } from '@prisma/client';
 export const CONSENT_DOCUMENTS: Record<ConsentType, { version: string; required: boolean; url: string }> = {
   terms: { version: 'v1', required: true, url: 'https://deltablueprint.nl/voorwaarden' },
   privacy: { version: 'v1', required: true, url: 'https://deltablueprint.nl/privacy' },
-  risk_disclaimer: { version: 'v1', required: false, url: 'https://deltablueprint.nl/risico' },
+  // Tekst: docs/juridisch/risicodisclaimer-v1.md. Verplicht: zonder aanvaarding geeft /me needs_consent = true.
+  risk_disclaimer: { version: 'v1', required: true, url: 'https://deltablueprint.nl/risico' },
   marketing: { version: 'v1', required: false, url: 'https://deltablueprint.nl/privacy#marketing' },
 };
 
