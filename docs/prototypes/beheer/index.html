@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Delta Blueprint beheer</title>
+<meta name="claude:search" content="Klikbaar prototype van het beheerpaneel van een leerplatform voor beleggingsopleidingen. Een beheerder bladert via een app-navigator links door gebruikers, cursussen, lessen, leerprogramma's, producten en inschrijvingen, filtert lijsten en opent records met formulieren, actieknoppen en gerelateerde lijsten. Opgebouwd zoals een ServiceNow-achtige enterprise-beheeromgeving, in de huisstijl van Delta Blueprint: bijna-zwarte navigatiebalk met koperen accent.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f4f5,#01090f);--pan:light-dark(#fff,#0a141b);--ink:light-dark(#01090f,#eef2f4);--mute:light-dark(#5b6c75,#90a4af);--line:light-dark(#d9e0e4,#1c2a33);--head:light-dark(#f6f8f9,#0f1c24);--ice:light-dark(#f7ede3,#24180e);--zeb:light-dark(#fafbfb,#0c1820);--nav:#01090f;--nav2:#0a161d;--navt:#c8d2d8;--acc:#c5854f;--accb:#dca06a;--link:light-dark(#8f5424,#dca06a);--ok:light-dark(#2f7d6d,#6cc2ad);--warn:light-dark(#b9770e,#e3aa4a);--bad:light-dark(#b3261e,#f2867c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+h1,h2,h3{font-family:Inter,sans-serif;font-weight:600;letter-spacing:-.01em;margin:0;line-height:1.15}
+a{color:var(--link);text-decoration:none;cursor:pointer}a:hover{text-decoration:underline}
+button,input,select,textarea{font:inherit;color:var(--ink)}
+button{font-size:14px;min-height:36px;padding:0 14px;border-radius:4px;border:1px solid var(--line);background:var(--pan);cursor:pointer;white-space:nowrap}
+button:hover{background:var(--ice)}
+button.pri{background:var(--ink);color:var(--pan);border-color:var(--ink)}
+button.pri:hover{opacity:.9}
+button.dng{color:var(--bad);border-color:currentColor}
+button.ghost{border-color:transparent;background:none}
+input,select,textarea{font-size:15px;padding:7px 9px;border:1px solid var(--line);border-radius:4px;background:var(--pan);width:100%}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--ink)}
+input:disabled,select:disabled,textarea:disabled{background:var(--head);color:var(--mute)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.scroll{overflow-x:auto}
+
+/* banner */
+.top{height:56px;background:var(--nav);color:#fff;display:flex;align-items:center;gap:12px;padding:0 12px;border-bottom:3px solid var(--acc)}
+.top button{background:none;border-color:transparent;color:#fff;font-size:20px;padding:0 10px}
+.top button:hover{background:var(--nav2)}
+.logo{display:flex;align-items:center;gap:12px;font:600 18px Inter,sans-serif;white-space:nowrap}
+.logo svg{height:30px;width:auto;color:#fff;display:block}.logo .m{color:var(--acc)}
+.logo small{font:500 13px Inter,sans-serif;color:var(--navt);border-left:1px solid #2a3a44;padding-left:12px}
+.gs{margin-left:auto;max-width:340px;flex:1}
+.gs input{background:var(--nav2);border-color:#1b2a33;color:#fff}
+.gs input::placeholder{color:#90a4af}
+.me{width:34px;height:34px;border-radius:50%;background:var(--acc);color:#01090f;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+
+/* layout */
+.app{display:grid;grid-template-columns:272px minmax(0,1fr);height:calc(100% - 56px)}
+body.navclosed .app{grid-template-columns:minmax(0,1fr)}
+body.navclosed #nav{display:none}
+#nav{background:var(--nav2);color:var(--navt);overflow:auto;display:flex;flex-direction:column}
+main{overflow:auto}
+
+/* navigator */
+.nf{padding:12px 12px 8px}
+.nf input{background:var(--nav);border-color:#1b2a33;color:#fff}
+.nf input::placeholder{color:#90a4af}
+.ntabs{display:flex;padding:0 8px;border-bottom:1px solid #1b2a33}
+.ntabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--navt);font-size:13px;padding:0 4px}
+.ntabs button.on{color:#fff;border-bottom-color:var(--acc)}
+.ntabs button:hover{background:none;color:#fff}
+.ng>button{width:100%;text-align:left;background:none;border:0;color:#fff;font-weight:600;display:flex;gap:8px;align-items:center;padding:0 12px;border-radius:0}
+.ng>button:hover{background:#13232c}
+.ng>button span{display:inline-block;transition:transform .15s;font-size:11px;color:var(--navt)}
+.ng.shut>button span{transform:rotate(-90deg)}
+.ng.shut ul{display:none}
+.ng ul{list-style:none;margin:0 0 6px;padding:0}
+.ng li{display:flex;align-items:center}
+.ng li a{flex:1;color:var(--navt);padding:6px 8px 6px 32px;display:block;border-left:3px solid transparent}
+.ng li a:hover{background:#13232c;color:#fff;text-decoration:none}
+.ng li a.on{background:#13232c;color:#fff;border-left-color:var(--acc)}
+.ng li a.off{color:#6d808a}
+.ng li a em{font-style:normal;font-size:12px;border:1px solid #33454f;border-radius:3px;padding:0 5px;margin-left:6px}
+.ng li .star{background:none;border:0;color:#5f737d;min-height:30px;padding:0 10px;font-size:15px;opacity:0}
+.ng li:hover .star,.ng li .star.on{opacity:1}
+.ng li .star.on{color:var(--acc)}
+.nempty{padding:16px;color:#90a4af;font-size:14px}
+.nfoot{margin-top:auto;padding:12px;font-size:13px;color:#90a4af;border-top:1px solid #1b2a33}
+
+/* list */
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 16px;background:var(--pan);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}
+.bar h1{font-size:20px;margin-right:8px}
+.bar .grow{flex:1}
+.bar select,.bar input{width:auto;font-size:14px;padding:6px 8px}
+.bar input{width:200px}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:8px 16px;font-size:14px;background:var(--head);border-bottom:1px solid var(--line)}
+.crumbs b{font-weight:400;color:var(--mute)}
+.crumbs .fx{min-height:30px;padding:0 9px;font-size:13px}
+.cond{display:none;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--pan);border-bottom:1px solid var(--line)}
+.cond.open{display:flex}
+.cond select,.cond input{width:auto;font-size:14px}
+table.l{width:100%;border-collapse:collapse;font-size:14px;background:var(--pan)}
+table.l th{background:var(--head);text-align:left;font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none}
+table.l th.cb,table.l td.cb{width:36px;cursor:default}
+table.l th .ar{color:var(--acc);margin-left:4px}
+table.l td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+table.l tbody tr:nth-child(even) td{background:var(--zeb)}
+table.l tbody tr:hover td{background:var(--ice)}
+table.l td.num a{font-weight:600}
+.pager{display:flex;align-items:center;gap:8px;justify-content:flex-end;padding:10px 16px;font-size:14px;color:var(--mute)}
+.pager button{min-height:32px;padding:0 10px}
+.hint{padding:6px 16px 16px;font-size:13px;color:var(--mute)}
+.pill{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.pill::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c,var(--mute))}
+.pct{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.pct i{display:block;width:70px;height:6px;background:var(--line);border-radius:3px;overflow:hidden;flex:none}
+.pct i b{display:block;height:100%;background:var(--link)}
+.empty{padding:22px 16px;color:var(--mute);background:var(--pan)}
+
+/* form */
+.fhead{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 16px;background:var(--pan);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}
+.fhead .t{flex:1;min-width:200px}
+.fhead .t small{color:var(--mute);font-size:13px;display:block}
+.fhead h1{font-size:20px}
+.fhead .acts{display:flex;flex-wrap:wrap;gap:6px}
+.dirty{font-size:12px;color:var(--acc);margin-left:8px;font-family:Inter,sans-serif;font-weight:500}
+.msg{margin:12px 16px 0;padding:10px 14px;border-radius:4px;background:var(--ice);border-left:4px solid var(--link);display:flex;gap:10px;align-items:center}
+.msg.err{background:light-dark(#fdeceb,#2c0f0d);border-left-color:var(--bad)}
+.msg button{margin-left:auto;min-height:28px;padding:0 8px;background:none;border:0}
+.card{background:var(--pan);margin:16px;border:1px solid var(--line);border-radius:6px}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px;padding:18px 20px}
+.fld{display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr);gap:10px;align-items:center}
+.fld.wide{grid-column:1/-1;grid-template-columns:calc((100% - 28px) * .19) minmax(0,1fr);align-items:start}
+.fld.wide>label{padding-top:8px}
+.fld>label{text-align:right;color:var(--mute);font-size:14px}
+.fld.req>label::before{content:"* ";color:var(--bad)}
+.fld.bad input,.fld.bad select{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad)}
+.refw{display:flex;gap:6px}
+.refw button{flex:none;min-height:38px;padding:0 10px;font-weight:700;color:var(--link)}
+.ro{padding:7px 0;min-height:38px}
+.rel{margin:0 16px 24px}
+.rel h2{font-size:16px;margin:4px 0 8px;color:var(--mute);font-family:Inter,sans-serif;font-weight:600}
+.tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--line);background:var(--pan);border-radius:6px 6px 0 0;border:1px solid var(--line);border-bottom-color:var(--line)}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:0 14px;min-height:42px}
+.tabs button.on{border-bottom-color:var(--acc);font-weight:600}
+.brow i b{background:var(--acc)!important}
+.tabs button span{color:var(--mute);font-weight:400;margin-left:4px}
+.relbox{border:1px solid var(--line);border-top:0;background:var(--pan)}
+.relbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line)}
+.relbar input{width:220px;font-size:14px;padding:6px 8px}
+.relbar .grow{flex:1}
+
+/* home */
+.home{padding:20px 16px 32px;max-width:1240px}
+.home h1{font-size:30px}
+.home .sub{color:var(--mute);margin:4px 0 18px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
+.tile{background:var(--pan);border:1px solid var(--line);border-radius:6px;padding:14px 16px;text-align:left;min-height:auto;display:block;white-space:normal}
+.tile b{display:block;font:600 34px/1.1 Inter,sans-serif;margin:4px 0}
+.tile span{color:var(--mute);font-size:14px}
+.tile:hover{border-color:var(--acc);background:var(--pan)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:16px}
+.cols .card{margin:0}
+.cols h2{font-size:17px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.bars{padding:12px 16px 16px;display:grid;gap:10px}
+.brow{display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:4px 10px;font-size:14px}
+.brow i{grid-column:1/-1;height:10px;background:var(--line);border-radius:5px;overflow:hidden}
+.brow i b{display:block;height:100%;background:var(--ink)}
+.brow em{font-style:normal;text-align:right;font-weight:600}
+.note{font-size:13px;color:var(--mute);margin-top:18px}
+
+/* modal + toast */
+#modal{position:fixed;inset:0;background:rgb(1 9 15 / .6);display:none;place-items:center;z-index:50;padding:16px}
+#modal.open{display:grid}
+#modal .box{background:var(--pan);border-radius:8px;padding:22px;max-width:460px;width:100%;border-top:4px solid var(--acc)}
+#modal h2{font-size:20px;margin-bottom:8px}
+#modal .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+#ctx{position:fixed;z-index:40;background:var(--pan);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px rgb(0 0 0 / .18);display:none;padding:4px 0;min-width:220px}
+#ctx.open{display:block}
+#ctx button{display:block;width:100%;text-align:left;border:0;border-radius:0;background:none}
+#ctx button:hover{background:var(--ice)}
+
+@media(max-width:900px){
+ button{min-height:44px}
+ body:not(.navclosed) .app,.app{grid-template-columns:minmax(0,1fr)}
+ #nav{position:fixed;top:56px;bottom:0;left:0;width:290px;z-index:30;transform:translateX(-100%);transition:transform .2s;display:flex!important}
+ body.navopen #nav{transform:none;box-shadow:0 0 0 100vmax rgb(0 0 0 / .4)}
+ .logo small{display:none}
+ .bar input{width:100%}
+ .fields{grid-template-columns:minmax(0,1fr)}
+ .fld,.fld.wide{grid-template-columns:minmax(0,1fr);gap:4px}
+ .fld>label,.fld.wide>label{text-align:left;padding:0}
+}
+@media(max-width:520px){.gs{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+ <button id="navbtn" aria-label="Navigator tonen of verbergen">&#9776;</button>
+ <div class="logo"><svg viewBox="0 0 1131.4 251.9" role="img" aria-label="Delta Blueprint"><g class="m" fill="currentColor"><polygon points="226.6 133.8 108.7 67.1 148.1 0 226.6 133.8"/><polygon points="296.1 251.9 139.2 251.9 256.9 185.1 296.1 251.9"/><polygon points="76.9 251.9 0 251.9 76.7 121.6 76.9 251.9"/></g><g fill="currentColor"><path d="M376.3,96.5V24.7h24.4c7.2,0,19.3,1,28.5,9.9,8.4,8.1,10,18.4,10,26.2s-2.4,17.9-9.4,24.9-15.3,10.9-27.6,10.9h-26.1.2ZM394.9,80.7h3.8c4.5,0,10.9-.4,15.7-5.2,2.4-2.3,5.5-6.8,5.5-14.8s-2-12.4-5.6-15.7c-4.4-4.1-10.2-4.500-14.9-4.5h-4.5v40.2Z"/><path d="M516,40.5h-22.2v12h21v15.8h-21v12.4h22.2v15.8h-40.8V24.7h40.8v15.8Z"/><path d="M581.6,24.7v56h22.4v15.8h-41V24.7h18.6Z"/><path d="M680.8,40.5v56h-18.6v-56h-15.3v-15.8h49.2v15.8h-15.3Z"/><path d="M772.5,84.5h-26.1l-4.8,12.1h-19.7l27.6-71.8h20.4l27,71.8h-19.9l-4.4-12.1h0ZM767.6,70.2l-8.1-23.3-7.9,23.3h16Z"/><path d="M376.3,227.2v-71.8h27.8c5.2,0,11.3.8,15.7,5.6,2.5,2.7,4.4,7.1,4.4,13.5s-.5,5.8-2,8.8c-1.5,2.8-3.1,4.4-5.8,5.6,3.8.4,7.5,2.2,9.8,4.3,2.9,2.8,4.8,7.4,4.8,13.1s-2.6,11.4-5.3,14.1c-3.9,4-10.700,6.8-19.5,6.8h-29.9ZM394.9,183.7h3.4c1.9,0,5.2-.2,7.1-2.3,1.2-1.2,1.7-3.1,1.7-4.7s-.6-3.7-1.7-4.8c-1.2-1.2-3.4-2.2-7.1-2.2h-3.4v14ZM394.9,212.7h4.2c5.2,0,9.5-.5,11.5-2.9.9-1,1.5-2.6,1.5-4.6s-.8-4.1-1.8-5.2c-2.3-2.3-6.9-2.4-11.5-2.4h-3.9v15.1h0Z"/><path d="M493.8,155.4v56h22.4v15.8h-41v-71.8h18.6Z"/><path d="M569,155.4v40.9c0,3,0,7.6,3.7,11.1,2.2,2,5.6,3.4,8.8,3.4s6.6-1.3,8.6-3.1c4.3-3.8,4.2-9,4.2-13v-39.3h18.6v39.6c0,7.5-.3,15.4-8.1,23.3-6,6.1-13.6,8.9-23.7,8.9s-19.4-3.9-23.8-8.6c-6.2-6.8-7-15.9-7-23.6v-39.6h18.7Z"/><path d="M691.9,171.2h-22.2v12h21v15.8h-21v12.4h22.2v15.8h-40.8v-71.8h40.8v15.8Z"/><path d="M756.1,203.4v23.8h-18.6v-71.8h29.7c6.2,0,12.7,1.2,18.2,6.5,5.6,5.4,6.7,11.4,6.7,17.4s-.8,12.4-6.4,17.9c-5.6,5.5-12.3,6.2-17.9,6.2h-11.7ZM756.1,188.4h6.2c1.9,0,5.6-.2,7.9-2.3,2.3-1.9,2.4-4.8,2.4-6.6s-.2-4.5-2.2-6.5c-2.2-2.3-5.6-2.6-8-2.6h-6.4v17.9h0Z"/><path d="M865.5,155.3c5.4,0,12.3.9,17.6,6.4,4.1,4.2,6.1,10.4,6.1,16.2s-2.2,11.5-5.7,15c-2.8,2.7-6.6,4.3-9.9,5l22.5,29.4h-23.2l-17.9-27.6v27.6h-18.6v-71.8h29.1v-.2ZM855.1,187.5h3.6c2.8,0,6.8-.8,9-2.9,1.4-1.4,2.4-3.8,2.4-6s-.9-4.5-2.5-6c-1.7-1.7-4.8-2.8-8.9-2.8h-3.6v17.8h0Z"/><path d="M949.5,155.4v71.8h-18.6v-71.8h18.6Z"/><path d="M984.4,227.2v-71.8h18.6l34.3,43.9v-43.9h18.6v71.8h-18.6l-34.3-43.9v43.9h-18.6Z"/><path d="M1116.1,171.2v56h-18.6v-56h-15.3v-15.8h49.2v15.8h-15.3,0Z"/></g></svg><small>Beheer</small></div>
+ <form class="gs" id="gsf"><input id="gs" type="search" placeholder="Zoeken in alle records" aria-label="Globaal zoeken"></form>
+ <div class="me" title="Ingelogd als beheerder">LP</div>
+</header>
+<div class="app">
+ <nav id="nav" aria-label="App-navigator"></nav>
+ <main id="main"><div class="empty">Beheer laden…</div></main>
+</div>
+<div id="modal" role="dialog" aria-modal="true"><div class="box"><h2 id="mt"></h2><p id="mb"></p><div class="acts"><button data-act="mno">Annuleren</button><button class="pri" data-act="mok" id="mok">Bevestigen</button></div></div></div>
+<div id="ctx"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const fmtD=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const now=()=>fmtD(new Date());
+let seed=42;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const pick=a=>a[Math.floor(rnd()*a.length)];
+const BASE=new Date(2026,11,14,10,0);
+const ago=n=>{const d=new Date(BASE);d.setDate(d.getDate()-n);d.setHours(8+Math.floor(rnd()*12),Math.floor(rnd()*60));return fmtD(d)};
+const ahead=n=>{const d=new Date(BASE);d.setDate(d.getDate()+n);return fmtD(d).slice(0,10)};
+const rid=n=>Array.from({length:n},()=>'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(rnd()*32)]).join('');
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+
+/* ---------- schema ---------- */
+const f=(k,l,t='str',o={})=>({k,l,t,...o});
+const R=(t,fk,l,w)=>({t,fk,l,w});
+const A=(l,show,run,bulk)=>({l,show,run,bulk});
+const POLY={course:'courses',program:'learning_programs'};
+const T={
+users:{s:'Gebruiker',pl:'Gebruikers',pre:'USR',d:r=>`${r.first_name} ${r.last_name}`,
+ f:[f('first_name','Voornaam','str',{m:1}),f('last_name','Achternaam','str',{m:1}),f('email','E-mail','str',{m:1}),f('locale','Taal','choice',{c:['nl','en']}),f('status','Status','choice',{c:['actief','geblokkeerd'],ro:1}),f('last_login_at','Laatste login','dt',{ro:1})],
+ lc:['first_name','last_name','email','status','last_login_at'],
+ rel:[R('user_roles','user_id','Rollen'),R('user_profiles','user_id','Beleggersprofiel'),R('enrollments','user_id','Inschrijvingen'),R('course_progress','user_id','Cursusvoortgang'),R('lesson_progress','user_id','Lesvoortgang'),R('consents','user_id','Toestemmingen')],
+ ui:[A('Blokkeren',r=>r.status==='actief',r=>{r.status='geblokkeerd';return 'Gebruiker geblokkeerd. Lopende sessies worden afgesloten.'},1),
+  A('Deblokkeren',r=>r.status==='geblokkeerd',r=>{r.status='actief';return 'Gebruiker gedeblokkeerd.'},1),
+  A('Wachtwoordreset sturen',()=>1,r=>`Resetlink klaargezet voor ${r.email}. In dit prototype wordt niets verstuurd.`),
+  A('Inschrijving toevoegen',()=>1,r=>{newRec('enrollments',{user_id:r.id,target_type:'program',source:'manueel',status:'actief',started_at:now()});return null})]},
+roles:{s:'Rol',pl:'Rollen',pre:'ROL',d:r=>r.name,
+ f:[f('name','Naam','str',{m:1}),f('description','Omschrijving','text')],lc:['name','description'],
+ rel:[R('user_roles','role_id','Gebruikers met deze rol')]},
+user_roles:{s:'Gebruikersrol',pl:'Gebruikersrollen',pre:'URO',d:r=>`${dv('users',r.user_id)} · ${dv('roles',r.role_id)}`,
+ f:[f('user_id','Gebruiker','ref',{r:'users',m:1}),f('role_id','Rol','ref',{r:'roles',m:1})],lc:['user_id','role_id']},
+investor_profiles:{s:'Beleggersprofiel',pl:'Beleggersprofielen',pre:'IPR',d:r=>r.name,
+ f:[f('code','Code','str',{m:1}),f('name','Naam','str',{m:1}),f('description','Omschrijving','text')],lc:['code','name','description'],
+ rel:[R('user_profiles','investor_profile_id','Gebruikers'),R('learning_programs','investor_profile_id',"Leerprogramma's")]},
+user_profiles:{s:'Gebruikersprofiel',pl:'Gebruikersprofielen',pre:'UPR',d:r=>`${dv('users',r.user_id)} · ${dv('investor_profiles',r.investor_profile_id)}`,
+ f:[f('user_id','Gebruiker','ref',{r:'users',m:1}),f('investor_profile_id','Beleggersprofiel','ref',{r:'investor_profiles'}),f('experience_level','Ervaring','choice',{c:['beginner','gevorderd','expert']}),f('risk_tolerance','Risicotolerantie','choice',{c:['laag','gemiddeld','hoog']}),f('onboarding_completed_at','Onboarding afgerond','dt'),f('onboarding_answers','Onboarding-antwoorden (JSON)','text')],
+ lc:['user_id','investor_profile_id','experience_level','risk_tolerance','onboarding_completed_at']},
+consents:{s:'Toestemming',pl:'Toestemmingen',pre:'CNS',d:r=>`${r.type} v${r.version}`,
+ f:[f('user_id','Gebruiker','ref',{r:'users',m:1}),f('type','Type','choice',{c:['voorwaarden','privacy','marketing','risicodisclaimer'],m:1}),f('version','Versie','str',{m:1}),f('accepted_at','Geaccepteerd op','dt')],
+ lc:['user_id','type','version','accepted_at']},
+courses:{s:'Cursus',pl:'Cursussen',pre:'CRS',d:r=>r.title,
+ f:[f('title','Titel','str',{m:1}),f('slug','Slug','str',{m:1}),f('subtitle','Ondertitel'),f('level','Niveau','choice',{c:['beginner','gevorderd','expert']}),f('status','Status','choice',{c:['concept','gepubliceerd','gearchiveerd'],ro:1}),f('estimated_minutes','Geschatte duur (min)','num'),f('published_at','Gepubliceerd op','dt',{ro:1}),f('cover_image','Coverafbeelding'),f('description','Omschrijving','text')],
+ lc:['title','level','status','estimated_minutes','published_at'],
+ rel:[R('modules','course_id','Modules'),R('program_items','course_id',"In leerprogramma's"),R('enrollments','target_id','Inschrijvingen',{target_type:'course'}),R('course_progress','course_id','Voortgang'),R('product_grants','grant_id','Ontsloten door',{grant_type:'course'})],
+ ui:[A('Publiceren',r=>r.status!=='gepubliceerd',r=>{r.status='gepubliceerd';r.published_at=now();return 'Cursus gepubliceerd. Cursisten met toegang zien hem nu.'},1),
+  A('Archiveren',r=>r.status==='gepubliceerd',r=>{r.status='gearchiveerd';return 'Cursus gearchiveerd. Bestaande inschrijvingen houden toegang, nieuwe kunnen niet meer.'},1),
+  A('Terug naar concept',r=>r.status==='gearchiveerd',r=>{r.status='concept';return 'Cursus staat terug in concept.'},1),
+  A('Dupliceren',()=>1,r=>{dupCourse(r);return null}),
+  A('Bekijk als cursist',()=>1,()=>'De cursistenweergave is een apart prototype en is hier niet gekoppeld.')]},
+modules:{s:'Module',pl:'Modules',pre:'MOD',d:r=>r.title,sort:'position',
+ f:[f('course_id','Cursus','ref',{r:'courses',m:1}),f('title','Titel','str',{m:1}),f('position','Positie','num'),f('drip_days','Drip (dagen na start)','num')],
+ lc:['title','course_id','position','drip_days'],rel:[R('lessons','module_id','Lessen')],
+ ui:[A('Les toevoegen',()=>1,r=>{newRec('lessons',{module_id:r.id,type:'video',position:nextPos('lessons','module_id',r.id)});return null})]},
+lessons:{s:'Les',pl:'Lessen',pre:'LES',d:r=>r.title,sort:'position',
+ f:[f('module_id','Module','ref',{r:'modules',m:1}),f('title','Titel','str',{m:1}),f('type','Type','choice',{c:['video','tekst','quiz','oefening','tool','live'],m:1}),f('position','Positie','num'),f('duration_minutes','Duur (min)','num'),f('is_preview','Gratis preview','bool'),f('content_ref','Content-referentie','ref',{r:'assets'})],
+ lc:['title','module_id','type','position','duration_minutes','is_preview'],rel:[R('lesson_progress','lesson_id','Voortgang')],
+ ui:[A('Preview aanzetten',r=>!r.is_preview,r=>{r.is_preview=true;return 'Les is nu gratis in te kijken.'},1),A('Preview uitzetten',r=>r.is_preview,r=>{r.is_preview=false;return 'Les is niet langer gratis in te kijken.'},1)]},
+assets:{s:'Asset',pl:'Assets',pre:'AST',d:r=>r.name,
+ f:[f('name','Naam','str',{m:1}),f('type','Type','choice',{c:['video','pdf','afbeelding','spreadsheet'],m:1}),f('provider_id','Provider-ID'),f('duration_seconds','Duur (sec)','num'),f('storage_url','Opslag-URL','text'),f('transcript','Transcript','text')],
+ lc:['name','type','provider_id','duration_seconds'],rel:[R('lessons','content_ref','Gebruikt in lessen')],
+ ui:[A('Transcript aanvragen',r=>r.type==='video'&&!r.transcript,r=>{r.transcript='Automatisch transcript (concept), nog na te lezen.';return 'Transcript aangevraagd bij de videoprovider.'},1)]},
+learning_programs:{s:'Leerprogramma',pl:"Leerprogramma's",pre:'PRG',d:r=>r.title,
+ f:[f('title','Titel','str',{m:1}),f('slug','Slug','str',{m:1}),f('investor_profile_id','Beleggersprofiel','ref',{r:'investor_profiles'}),f('is_sequential','Vaste volgorde','bool'),f('certificate_template_id','Certificaatsjabloon-ID'),f('description','Omschrijving','text')],
+ lc:['title','investor_profile_id','is_sequential'],
+ rel:[R('program_items','program_id','Cursussen in programma'),R('enrollments','target_id','Inschrijvingen',{target_type:'program'}),R('product_grants','grant_id','Ontsloten door',{grant_type:'program'})],
+ ui:[A('Cursus toevoegen',()=>1,r=>{newRec('program_items',{program_id:r.id,position:nextPos('program_items','program_id',r.id),is_required:true});return null})]},
+program_items:{s:'Programma-item',pl:'Programma-items',pre:'PIT',d:r=>`${dv('learning_programs',r.program_id)} · ${r.position??''}. ${dv('courses',r.course_id)}`,sort:'position',
+ f:[f('program_id','Leerprogramma','ref',{r:'learning_programs',m:1}),f('course_id','Cursus','ref',{r:'courses',m:1}),f('position','Positie','num'),f('is_required','Verplicht','bool'),f('unlock_after_item_id','Opent na','ref',{r:'program_items'})],
+ lc:['program_id','position','course_id','is_required','unlock_after_item_id']},
+products:{s:'Product',pl:'Producten',pre:'PRD',d:r=>r.name,
+ f:[f('name','Naam','str',{m:1}),f('type','Type','choice',{c:['eenmalig','abonnement','gratis'],m:1}),f('price','Prijs','money'),f('currency','Munt','choice',{c:['EUR']}),f('billing_interval','Factuurinterval','choice',{c:['maand','jaar']}),f('stripe_price_id','Stripe price-ID'),f('is_active','Actief','bool')],
+ lc:['name','type','price','billing_interval','is_active'],rel:[R('product_grants','product_id','Ontsluit')],
+ ui:[A('Activeren',r=>!r.is_active,r=>{r.is_active=true;return 'Product staat open voor verkoop.'},1),A('Deactiveren',r=>r.is_active,r=>{r.is_active=false;return 'Product is uit de verkoop. Bestaande klanten houden toegang.'},1),
+  A('Toegang toevoegen',()=>1,r=>{newRec('product_grants',{product_id:r.id,grant_type:'program'});return null}),
+  A('Checkout-link kopiëren',r=>r.is_active,r=>{try{navigator.clipboard.writeText('https://leren.voorbeeld.be/checkout/'+r.stripe_price_id).catch(()=>{})}catch{}return 'Checkout-link gekopieerd (voorbeeldadres).'})]},
+product_grants:{s:'Productrecht',pl:'Productrechten',pre:'GRT',d:r=>`${dv('products',r.product_id)} → ${r.grant_type==='all_access'?'alles':show('product_grants',fd('product_grants','grant_id'),r)}`,
+ f:[f('product_id','Product','ref',{r:'products',m:1}),f('grant_type','Soort toegang','choice',{c:['course','program','collection','tool','all_access'],m:1}),f('grant_id','Ontsloten item','poly',{by:'grant_type',map:POLY})],
+ lc:['product_id','grant_type','grant_id']},
+enrollments:{s:'Inschrijving',pl:'Inschrijvingen',pre:'ENR',d:r=>`${dv('users',r.user_id)} · ${show('enrollments',fd('enrollments','target_id'),r)}`,
+ f:[f('user_id','Gebruiker','ref',{r:'users',m:1}),f('status','Status','choice',{c:['actief','verlopen','ingetrokken'],m:1}),f('target_type','Doeltype','choice',{c:['course','program'],m:1}),f('target_id','Toegang tot','poly',{by:'target_type',map:POLY,m:1}),f('source','Bron','choice',{c:['order','subscription','manueel','gratis']}),f('source_id','Bron-ID (Stripe)'),f('started_at','Gestart op','dt'),f('expires_at','Vervalt op','date')],
+ lc:['user_id','target_type','target_id','source','status','started_at','expires_at'],
+ ui:[A('Intrekken',r=>r.status==='actief',r=>{r.status='ingetrokken';return 'Inschrijving ingetrokken. De cursist verliest meteen toegang.'},1),
+  A('Heractiveren',r=>r.status!=='actief',r=>{r.status='actief';return 'Inschrijving opnieuw actief.'},1),
+  A('Verlengen met 1 jaar',r=>!!r.expires_at,r=>{const d=new Date(r.expires_at);d.setFullYear(d.getFullYear()+1);r.expires_at=fmtD(d).slice(0,10);return 'Vervaldatum verlengd tot '+r.expires_at+'.'},1)]},
+lesson_progress:{s:'Lesvoortgang',pl:'Lesvoortgang',pre:'LPR',d:r=>`${dv('users',r.user_id)} · ${dv('lessons',r.lesson_id)}`,
+ f:[f('user_id','Gebruiker','ref',{r:'users',m:1}),f('lesson_id','Les','ref',{r:'lessons',m:1}),f('status','Status','choice',{c:['gestart','voltooid']}),f('percent_watched','Bekeken (%)','pct'),f('last_position_seconds','Laatste positie (sec)','num'),f('completed_at','Voltooid op','dt')],
+ lc:['user_id','lesson_id','status','percent_watched','completed_at'],
+ ui:[A('Markeer als voltooid',r=>r.status!=='voltooid',r=>{r.status='voltooid';r.percent_watched=100;r.completed_at=now();recalcFor(r);return 'Les gemarkeerd als voltooid; cursusvoortgang herberekend.'},1),
+  A('Voortgang resetten',r=>r.status==='voltooid'||r.percent_watched>0,r=>{r.status='gestart';r.percent_watched=0;r.last_position_seconds=0;r.completed_at=null;recalcFor(r);return 'Lesvoortgang gereset; cursusvoortgang herberekend.'},1)]},
+course_progress:{s:'Cursusvoortgang',pl:'Cursusvoortgang',pre:'CPR',d:r=>`${dv('users',r.user_id)} · ${dv('courses',r.course_id)}`,
+ f:[f('user_id','Gebruiker','ref',{r:'users',m:1}),f('course_id','Cursus','ref',{r:'courses',m:1}),f('percent_complete','Voltooid (%)','pct',{ro:1}),f('last_lesson_id','Laatste les','ref',{r:'lessons'}),f('completed_at','Afgerond op','dt',{ro:1})],
+ lc:['user_id','course_id','percent_complete','last_lesson_id','completed_at'],
+ ui:[A('Herberekenen',()=>1,r=>{recalc(r.user_id,r.course_id);return 'Voortgang herberekend uit de lesvoortgang.'},1)]}
+};
+const SYS=[f('number','Nummer','str',{ro:1}),f('created_at','Aangemaakt','dt',{ro:1}),f('updated_at','Bijgewerkt','dt',{ro:1})];
+const fd=(t,k)=>T[t].f.find(x=>x.k===k)||SYS.find(x=>x.k===k);
+const allF=t=>[SYS[0],...T[t].f,SYS[1],SYS[2]];
+const rk=t=>t.replace(/_/g,'-');
+const KT=Object.fromEntries(Object.keys(T).map(t=>[rk(t),t]));
+
+const NAV=[
+ ['Start',[['overzicht','Overzicht']]],
+ ['Gebruikers',['users','roles','user_roles','investor_profiles','user_profiles','consents']],
+ ['Content',['courses','modules','lessons','assets','learning_programs','program_items']],
+ ['Verkoop en toegang',['products','product_grants','enrollments']],
+ ['Voortgang',['course_progress','lesson_progress']],
+ ['Later',[['later-quizzes','Quizzen en vragen',2,'quizzes, questions, quiz_attempts'],['later-certificates','Certificaten',2,'certificates'],['later-collections','Collecties',2,'learning_collections, collection_items'],['later-tags','Tags en profielmatch',2,'tags, content_profile_fit'],['later-subscriptions','Abonnementen',2,'subscriptions'],['later-orders','Bestellingen en kortingen',2,'orders, coupons'],['later-tools','Tools en berekeningen',2,'tools, saved_calculations'],['later-instruments','Instrumenten en watchlists',3,'instruments, watchlists, watchlist_items, saved_screens'],['later-community','Community',3,'community_posts, notes en bookmarks'],['later-comms','Meldingen en e-mail',3,'notifications, email_events'],['later-audit','Auditlog',3,'audit_log']]]
+];
+const LATER=Object.fromEntries(NAV[5][1].map(x=>[x[0],x]));
+
+/* ---------- data ---------- */
+const db={};const seq={};
+function add(t,r){r.id=seq[t]=(seq[t]||0)+1;r.number=T[t].pre+String(r.id).padStart(4,'0');r.created_at=r.created_at||ago(90);r.updated_at=r.updated_at||r.created_at;(db[t]||=[]).push(r);return r.id}
+Object.keys(T).forEach(t=>db[t]=[]);
+const byId=(t,id)=>db[t].find(x=>x.id===id);
+const dv=(t,id)=>{const r=id==null?null:byId(t,id);return r?T[t].d(r):''};
+const nextPos=(t,k,id)=>Math.max(0,...db[t].filter(x=>x[k]===id).map(x=>x.position||0))+1;
+
+[['Lotte','Peeters'],['Jonas','Maes'],['Ellen','Claes'],['Wout','Jacobs'],['Hanne','Willems'],['Bram','Mertens'],['Sofie','Wouters'],['Pieter','Goossens'],['Nina','De Smet'],['Arne','Hermans'],['Fien','Van den Broeck'],['Ruben','Dubois'],['Marie','Lambert'],['Tom','Verhoeven'],['Lien','Janssens'],['Karel','Aerts']].forEach(([a,b],i)=>add('users',{first_name:a,last_name:b,email:`${a}.${b}`.toLowerCase().replace(/ /g,'')+'@voorbeeld.be',locale:[11,12].includes(i)?'en':'nl',status:i===9?'geblokkeerd':'actief',last_login_at:ago(i===9?64:Math.floor(rnd()*14)),created_at:ago(200-i*9)}));
+[['learner','Cursist met toegang tot de content waarvoor hij of zij ingeschreven is.'],['instructor','Maakt en beheert cursussen, modules en lessen.'],['admin','Volledige toegang tot het beheer, inclusief producten en gebruikers.'],['support','Helpt cursisten en beheert inschrijvingen en voortgang.']].forEach(([n,d])=>add('roles',{name:n,description:d,created_at:ago(220)}));
+[[1,3],[1,2],[2,2],[3,4]].forEach(([u,r])=>add('user_roles',{user_id:u,role_id:r,created_at:ago(200)}));
+for(let u=4;u<=16;u++)add('user_roles',{user_id:u,role_id:1,created_at:byId('users',u).created_at});
+[['capital_builder','Kapitaal opbouwen','Lange horizon. Wil vermogen laten groeien, vooral met ETF\'s en aandelen, en periodiek bijleggen.'],['capital_preservation','Kapitaalbehoud','Wil vooral beschermen wat er al is: spreiding, obligaties en een beperkte daling.'],['income','Inkomen','Zoekt een regelmatig inkomen uit dividend, rente of optiepremies.']].forEach(([c,n,d])=>add('investor_profiles',{code:c,name:n,description:d,created_at:ago(220)}));
+const HOR=['minder dan 5 jaar','5 tot 10 jaar','meer dan 10 jaar'],GOAL=['pensioen','financiële vrijheid','vermogen beschermen','extra inkomen'];
+for(let u=4;u<=16;u++){const p=(u%3)+1;add('user_profiles',{user_id:u,investor_profile_id:p,experience_level:pick(['beginner','beginner','gevorderd','expert']),risk_tolerance:['hoog','laag','gemiddeld'][p-1],onboarding_answers:JSON.stringify({horizon:pick(HOR),doel:pick(GOAL),ervaring_jaren:Math.floor(rnd()*8)}),onboarding_completed_at:byId('users',u).created_at,created_at:byId('users',u).created_at})}
+db.users.forEach(u=>{[['voorwaarden','2.1'],['privacy','1.4'],['risicodisclaimer','1.0']].forEach(([t,v])=>add('consents',{user_id:u.id,type:t,version:v,accepted_at:u.created_at,created_at:u.created_at}));if(rnd()>.45)add('consents',{user_id:u.id,type:'marketing',version:'1.0',accepted_at:u.created_at,created_at:u.created_at})});
+
+const TY={v:'video',t:'tekst',q:'quiz',o:'oefening',x:'tool',l:'live'};
+const COURSES=[
+ ["ETF's van nul tot portefeuille",'etfs-van-nul-tot-portefeuille','Begrijp, kies en combineer indexfondsen','beginner','gepubliceerd',[
+  ['Wat een ETF is',['v:Wat is een ETF?','v:Indexen en hoe ze werken','t:Kosten: TER, spread en beurstaks','q:Quiz ETF-basis']],
+  ['De juiste ETF kiezen',['v:Fysiek of synthetisch repliceren','v:Accumulerend of distribuerend','o:Oefening: vergelijk drie wereld-ETF\'s']],
+  ['Je portefeuille bouwen',['v:Een portefeuille met twee ETF\'s','v:Periodiek beleggen bij je broker','x:Tool: rentes-op-rentescalculator']]]],
+ ['Aandelen analyseren: jaarverslagen lezen','aandelen-analyseren','Van resultatenrekening tot waardering','gevorderd','gepubliceerd',[
+  ['Het jaarverslag',['v:De resultatenrekening in tien minuten','v:Balans en schuldgraad','v:Kasstromen volgen']],
+  ['Waardering',['v:Koers-winstverhouding en haar valkuilen','t:Vrije kasstroom en rendement','o:Oefening: waardeer een bedrijf']]]],
+ ['Opties begrijpen: calls en puts','opties-begrijpen','De bouwstenen van elke optiestrategie','gevorderd','gepubliceerd',[
+  ['Bouwstenen',['v:Wat is een optie?','v:Calls en puts uitgelegd','x:Tool: payoff-diagram']],
+  ['De prijs van een optie',['v:Intrinsieke waarde en tijdswaarde','v:Volatiliteit en de Grieken','q:Quiz optieprijzen']],
+  ['Risico',['v:Waarom de meeste kopers verliezen','t:Margin en toewijzing','l:Live vragenuur opties']]]],
+ ['Inkomen uit dividend','inkomen-uit-dividend','Een stabiel inkomen uit je portefeuille','beginner','gepubliceerd',[
+  ['Hoe dividend werkt',['v:Van winst tot dividend','t:Roerende voorheffing en dividendaftrek','v:Dividendrendement versus groei']],
+  ['Een inkomensportefeuille',['v:Dividend-ETF\'s vergelijken','o:Oefening: bouw een inkomensportefeuille']]]],
+ ['Rentes op rentes en tijd in de markt','rentes-op-rentes','Waarom vroeg beginnen het verschil maakt','beginner','gepubliceerd',[
+  ['Het effect',['v:Waarom tijd je grootste troef is','x:Tool: rentes-op-rentescalculator','v:Timing versus tijd in de markt']],
+  ['Gedrag',['v:Rustig blijven bij een correctie','t:Je beleggingsplan op één pagina']]]],
+ ['Opties voor inkomen: covered calls','opties-voor-inkomen','Premies innen op aandelen die je al hebt','expert','concept',[
+  ['De strategie',['v:Covered call stap voor stap','v:Strike en looptijd kiezen','t:Cash-secured puts']]]],
+ ['Risicobeheer en spreiding','risicobeheer-en-spreiding','Minder schommelen zonder rendement op te geven','gevorderd','gepubliceerd',[
+  ['Spreiding',['v:Correlatie zonder formules','v:Regio\'s, sectoren en munten','o:Oefening: check je spreiding']],
+  ['Bescherming',['v:Obligaties en cash als buffer','t:Herbalanceren: wanneer en hoe']]]]
+];
+COURSES.forEach(([title,slug,sub,lvl,st,mods],ci)=>{
+ const created=ago(180-ci*14);
+ const cid=add('courses',{title,slug,subtitle:sub,level:lvl,status:st,estimated_minutes:0,published_at:st==='gepubliceerd'?ago(150-ci*14):null,cover_image:`covers/${slug}.jpg`,description:`${sub}. Een cursus van Delta Blueprint voor wie ${lvl==='beginner'?'net begint met beleggen':'al een basis heeft'}. Geen beleggingsadvies.`,created_at:created});
+ let tot=0;
+ mods.forEach(([mt,ls],mi)=>{
+  const mid=add('modules',{course_id:cid,title:mt,position:mi+1,drip_days:mi===0?0:mi*7,created_at:created});
+  ls.forEach((s,li)=>{
+   const [k,lt]=s.split(/:(.+)/);const type=TY[k];const dur=type==='video'?6+Math.floor(rnd()*12):type==='live'?45:4+Math.floor(rnd()*8);tot+=dur;
+   let aid=null;
+   if(type==='video'){const p=rid(10);aid=add('assets',{name:'Video · '+lt,type:'video',provider_id:'mux_'+p,storage_url:`https://stream.voorbeeld.be/${p}.m3u8`,duration_seconds:dur*60-Math.floor(rnd()*50),transcript:rnd()>.4?'Transcript beschikbaar (nagelezen).':'',created_at:created})}
+   else if(type==='tekst'&&rnd()>.4){aid=add('assets',{name:'PDF · '+lt,type:'pdf',provider_id:'',storage_url:`https://media.voorbeeld.be/pdf/${slug}-${mi+1}-${li+1}.pdf`,duration_seconds:null,transcript:'',created_at:created})}
+   add('lessons',{module_id:mid,title:lt,type,position:li+1,duration_minutes:dur,is_preview:mi===0&&li===0,content_ref:aid,created_at:created});
+  });
+ });
+ byId('courses',cid).estimated_minutes=tot;
+});
+[['Kapitaal opbouwen met ETF\'s','kapitaal-opbouwen',1,[5,1,7]],['Inkomen uit je portefeuille','inkomen-uit-je-portefeuille',3,[4,3,6]],['Vermogen beschermen','vermogen-beschermen',2,[7,2,1]]].forEach(([t,s,p,cs])=>{
+ const pid=add('learning_programs',{title:t,slug:s,investor_profile_id:p,is_sequential:p!==2,certificate_template_id:'cert_'+s,description:`Leerpad voor het profiel ${dv('investor_profiles',p).toLowerCase()}: ${cs.map(c=>dv('courses',c)).join(', ')}.`,created_at:ago(140)});
+ let prev=null;cs.forEach((c,i)=>{prev=add('program_items',{program_id:pid,course_id:c,position:i+1,is_required:i<2,unlock_after_item_id:byId('learning_programs',pid).is_sequential?prev:null,created_at:ago(140)})});
+});
+[['Gratis starter: rentes op rentes','gratis',0,null,[['course',5]]],['Leerprogramma Kapitaal opbouwen','eenmalig',297,null,[['program',1]]],['Leerprogramma Inkomen','eenmalig',347,null,[['program',2]]],['Leerprogramma Vermogen beschermen','eenmalig',297,null,[['program',3]]],['Delta All Access maandelijks','abonnement',29,'maand',[['all_access',null]]],['Delta All Access jaarlijks','abonnement',290,'jaar',[['all_access',null]]]].forEach(([n,ty,pr,bi,gs],i)=>{
+ const pid=add('products',{name:n,type:ty,price:pr,currency:'EUR',billing_interval:bi,stripe_price_id:ty==='gratis'?'':'price_'+rid(14),is_active:i!==3,created_at:ago(130)});
+ gs.forEach(([g,id])=>add('product_grants',{product_id:pid,grant_type:g,grant_id:id,created_at:ago(130)}));
+});
+const progCourses=p=>db.program_items.filter(x=>x.program_id===p).sort((a,b)=>a.position-b.position).map(x=>x.course_id);
+const courseLessons=c=>db.modules.filter(m=>m.course_id===c).sort((a,b)=>a.position-b.position).flatMap(m=>db.lessons.filter(l=>l.module_id===m.id).sort((a,b)=>a.position-b.position));
+function recalc(u,c){
+ const ls=courseLessons(c),ids=new Set(ls.map(l=>l.id));
+ const lp=db.lesson_progress.filter(x=>x.user_id===u&&ids.has(x.lesson_id));
+ const done=lp.filter(x=>x.status==='voltooid').length;
+ const pct=ls.length?Math.round(done/ls.length*100):0;
+ let cp=db.course_progress.find(x=>x.user_id===u&&x.course_id===c);
+ if(!cp){if(!lp.length)return;cp=byId('course_progress',add('course_progress',{user_id:u,course_id:c,percent_complete:0}))}
+ const last=lp.slice().sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at)))[0];
+ Object.assign(cp,{percent_complete:pct,last_lesson_id:last?last.lesson_id:null,completed_at:pct===100?(cp.completed_at||now()):null,updated_at:now()});
+}
+function recalcFor(r){const l=byId('lessons',r.lesson_id),m=l&&byId('modules',l.module_id);if(m)recalc(r.user_id,m.course_id)}
+function seedProgress(u,c,frac,start){
+ const ls=courseLessons(c),done=Math.floor(frac*ls.length);let t=start;
+ ls.forEach((l,i)=>{
+  if(i<done){t+=1+Math.floor(rnd()*3);add('lesson_progress',{user_id:u,lesson_id:l.id,status:'voltooid',percent_watched:100,last_position_seconds:l.duration_minutes*60,completed_at:ago(Math.max(1,140-t)),created_at:ago(Math.max(1,140-t)),updated_at:ago(Math.max(1,140-t))})}
+  else if(i===done&&frac>0){const p=10+Math.floor(rnd()*80);add('lesson_progress',{user_id:u,lesson_id:l.id,status:'gestart',percent_watched:p,last_position_seconds:Math.round(l.duration_minutes*60*p/100),completed_at:null,created_at:ago(Math.floor(rnd()*6)),updated_at:ago(Math.floor(rnd()*6))})}
+ });
+ recalc(u,c);
+ const cp=db.course_progress.find(x=>x.user_id===u&&x.course_id===c);
+ if(cp){cp.updated_at=ago(Math.floor(rnd()*10));if(cp.completed_at)cp.completed_at=ago(20+Math.floor(rnd()*40))}
+}
+const PROG_BY_PROFILE={1:1,2:3,3:2};
+for(let u=4;u<=16;u++){
+ const prof=db.user_profiles.find(x=>x.user_id===u).investor_profile_id,pg=PROG_BY_PROFILE[prof];
+ const src=u===10?'order':pick(['order','order','subscription','subscription','gratis']);
+ const st=u===10?'ingetrokken':u===14?'verlopen':'actief';
+ const startDays=20+Math.floor(rnd()*120);
+ if(src==='gratis'){add('enrollments',{user_id:u,target_type:'course',target_id:5,source:'gratis',source_id:'',status:'actief',started_at:ago(startDays),expires_at:null,created_at:ago(startDays)});seedProgress(u,5,rnd(),startDays);continue}
+ const sid=src==='order'?'pi_'+rid(16):'sub_'+rid(14);
+ const exp=src==='subscription'?ahead(5+Math.floor(rnd()*25)):(st==='verlopen'?ahead(-12):null);
+ add('enrollments',{user_id:u,target_type:'program',target_id:pg,source:src,source_id:sid,status:st,started_at:ago(startDays),expires_at:exp,created_at:ago(startDays)});
+ if(src==='subscription'){const pg2=pg===1?2:1;add('enrollments',{user_id:u,target_type:'program',target_id:pg2,source:src,source_id:sid,status:st,started_at:ago(startDays-3),expires_at:exp,created_at:ago(startDays-3)})}
+ if(st==='ingetrokken')continue;
+ const cs=progCourses(pg).filter(c=>byId('courses',c).status==='gepubliceerd');const x=rnd()*cs.length;
+ cs.forEach((c,i)=>{const fr=Math.max(0,Math.min(1,x-i));if(fr>0||i===0)seedProgress(u,c,fr,startDays)});
+}
+add('enrollments',{user_id:3,target_type:'course',target_id:3,source:'manueel',source_id:'',status:'actief',started_at:ago(40),expires_at:null,created_at:ago(40)});
+
+/* ---------- state ---------- */
+const LS={};const ls=t=>LS[t]||(LS[t]={conds:[],sort:null,page:0,q:'',qf:'_all',sel:new Set()});
+let msg=null,draft=null,draftKey=null,newPre=null,curT=null,curId=null,dirty=false,gq='';
+let fav=new Set(store.get('dbp-fav',['courses','enrollments','users']));
+let hist=[];let navTab='all',navQ='',shut=new Set(store.get('dbp-shut',[]));
+const relTab={};const relQ={};
+const PAGE=20;
+
+/* ---------- formatting ---------- */
+function refOf(d,r){if(d.t==='ref')return d.r;if(d.t==='poly')return d.map[r[d.by]];return null}
+function show(t,d,r){
+ const v=r[d.k];
+ switch(d.t){
+  case 'ref':case 'poly':{const rt=refOf(d,r);return rt&&v!=null?dv(rt,v):''}
+  case 'bool':return v?'Ja':'Nee';
+  case 'money':return v==null||v===''?'':'€ '+Number(v).toLocaleString('nl-BE',{minimumFractionDigits:2,maximumFractionDigits:2});
+  case 'pct':return v==null?'':v+'%';
+  case 'date':return v?String(v).slice(0,10):'';
+  default:return v??'';
+ }
+}
+const COL={actief:'var(--ok)',gepubliceerd:'var(--ok)',voltooid:'var(--ok)',concept:'var(--mute)',gestart:'var(--link)',gearchiveerd:'var(--warn)',verlopen:'var(--warn)',geblokkeerd:'var(--bad)',ingetrokken:'var(--bad)'};
+function cell(t,d,r){
+ const s=show(t,d,r);
+ if(d.k==='number')return `<a data-go="${rk(t)}--${r.id}">${esc(s)}</a>`;
+ if((d.t==='ref'||d.t==='poly')&&s)return `<a data-go="${rk(refOf(d,r))}--${r[d.k]}">${esc(s)}</a>`;
+ if(d.t==='pct'&&r[d.k]!=null)return `<span class="pct"><i><b style="width:${Number(r[d.k])||0}%"></b></i>${esc(s)}</span>`;
+ if(d.t==='choice'&&COL[s])return `<span class="pill" style="--c:${COL[s]}">${esc(s)}</span>`;
+ return esc(s);
+}
+
+/* ---------- list ---------- */
+function test(t,c,r){
+ const d=fd(t,c.f);const sv=String(show(t,d,r)).toLowerCase(),v=String(c.v).toLowerCase();
+ return c.op==='is'?sv===v:c.op==='is niet'?sv!==v:c.op==='bevat'?sv.includes(v):c.op==='is leeg'?sv==='':sv!=='';
+}
+function sortRows(t,a,s){
+ const k=s?s.k:(T[t].sort||'number'),dir=s?s.d:1,d=fd(t,k);
+ return a.sort((x,y)=>{
+  if(['num','money','pct'].includes(d.t)||k==='position')return ((x[k]??-1e9)-(y[k]??-1e9))*dir;
+  return String(show(t,d,x)).localeCompare(String(show(t,d,y)),'nl',{numeric:true})*dir;
+ });
+}
+function rowsOf(t){
+ const st=ls(t);let a=db[t].filter(r=>st.conds.every(c=>test(t,c,r)));
+ if(st.q){const q=st.q.toLowerCase();const fs=st.qf==='_all'?['number',...T[t].lc]:[st.qf];a=a.filter(r=>fs.some(k=>String(show(t,fd(t,k),r)).toLowerCase().includes(q)))}
+ return sortRows(t,a,st.sort);
+}
+function table(t,rows,cols,opt={}){
+ const st=ls(t);
+ const head=(opt.sel?`<th class="cb"><input type="checkbox" data-act="selall" aria-label="Alles selecteren" ${rows.length&&rows.every(r=>st.sel.has(r.id))?'checked':''}></th>`:'')+
+  cols.map(k=>{const d=fd(t,k);const s=opt.sort&&st.sort&&st.sort.k===k?`<span class="ar">${st.sort.d>0?'▲':'▼'}</span>`:'';return `<th ${opt.sort?`data-sort="${k}"`:''} title="${esc(k)}">${esc(d.l)}${s}</th>`}).join('');
+ const body=rows.map(r=>`<tr>${opt.sel?`<td class="cb"><input type="checkbox" data-act="sel" data-id="${r.id}" aria-label="Selecteer ${esc(r.number)}" ${st.sel.has(r.id)?'checked':''}></td>`:''}${cols.map(k=>`<td class="${k==='number'?'num':''}" data-t="${t}" data-f="${k}" data-id="${r.id}">${cell(t,fd(t,k),r)}</td>`).join('')}</tr>`).join('');
+ return `<div class="scroll"><table class="l"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`+(rows.length?'':`<div class="empty">Geen records om te tonen.</div>`);
+}
+function listView(t){
+ const st=ls(t),S=T[t],all=rowsOf(t),pages=Math.max(1,Math.ceil(all.length/PAGE));
+ if(st.page>=pages)st.page=pages-1;
+ const rows=all.slice(st.page*PAGE,st.page*PAGE+PAGE),cols=['number',...S.lc];
+ const bulk=(S.ui||[]).map((a,i)=>a.bulk?`<option value="${i}">${esc(a.l)}</option>`:'').join('');
+ const fopts=allF(t).map(d=>`<option value="${d.k}">${esc(d.l)}</option>`).join('');
+ return `${msgBar()}<div class="bar"><h1>${esc(S.pl)}</h1>
+  <select id="qf" aria-label="Zoeken in"><option value="_all">Alle kolommen</option>${['number',...S.lc].map(k=>`<option value="${k}" ${st.qf===k?'selected':''}>${esc(fd(t,k).l)}</option>`).join('')}</select>
+  <input id="q" type="search" placeholder="Zoeken en Enter" value="${esc(st.q)}" aria-label="Zoeken in lijst">
+  <span class="grow"></span>
+  <select id="bulk" aria-label="Acties op geselecteerde rijen" ${st.sel.size?'':'disabled'}><option value="">Acties op ${st.sel.size} geselecteerde…</option>${bulk}<option value="del">Verwijderen</option></select>
+  <button class="pri" data-act="new">Nieuw</button></div>
+ <div class="crumbs"><button class="fx" data-act="cond" aria-label="Filter toevoegen">Filter +</button>
+  <a data-crumb="-1">Alle ${esc(S.pl.toLowerCase())}</a>${st.conds.map((c,i)=>` <b>›</b> <a data-crumb="${i}">${esc(fd(t,c.f).l)} ${esc(c.op)} ${c.op.startsWith('is l')||c.op==='is niet leeg'?'':esc(c.v)}</a>`).join('')}${st.q?` <b>›</b> <span>zoekterm “${esc(st.q)}”</span>`:''}</div>
+ <div class="cond" id="cond"><select id="cf">${fopts}</select><select id="co"><option>is</option><option>is niet</option><option>bevat</option><option>is leeg</option><option>is niet leeg</option></select><span id="cvw"></span><button class="pri" data-act="addcond">Toepassen</button><button data-act="cond">Sluiten</button></div>
+ ${table(t,rows,cols,{sel:1,sort:1})}
+ <div class="pager"><span>${all.length?st.page*PAGE+1:0} tot ${Math.min(all.length,st.page*PAGE+PAGE)} van ${all.length}</span><button data-act="pg" data-d="-1" ${st.page?'':'disabled'} aria-label="Vorige pagina">‹</button><button data-act="pg" data-d="1" ${st.page<pages-1?'':'disabled'} aria-label="Volgende pagina">›</button></div>
+ <div class="hint">Klik op een kolomkop om te sorteren. Rechtsklik op een waarde om erop te filteren. Prototype met voorbeelddata: wijzigingen blijven tot je de pagina herlaadt.</div>`;
+}
+function condValue(){
+ const t=curT,k=$('#cf').value,d=fd(t,k),w=$('#cvw'),op=$('#co').value;
+ if(op.startsWith('is l')||op==='is niet leeg'){w.innerHTML='';return}
+ if(d.t==='choice'||d.t==='bool')w.innerHTML=`<select id="cv">${(d.t==='bool'?['Ja','Nee']:d.c).map(c=>`<option>${esc(c)}</option>`).join('')}</select>`;
+ else if(d.t==='ref')w.innerHTML=`<select id="cv">${db[d.r].map(r=>esc(T[d.r].d(r))).sort().map(s=>`<option>${s}</option>`).join('')}</select>`;
+ else w.innerHTML=`<input id="cv" placeholder="Waarde">`;
+}
+
+/* ---------- form ---------- */
+function msgBar(){if(!msg)return '';const m=msg;msg=null;return `<div class="msg ${m.err?'err':''}" role="status">${esc(m.text)}<button data-act="closemsg" aria-label="Melding sluiten">×</button></div>`}
+function input(t,d,r,bad){
+ const v=r[d.k],id='f_'+d.k,ro=d.ro||SYS.includes(d);
+ if(ro){const rt=refOf(d,r);return `<div class="ro">${rt&&v!=null?`<a data-go="${rk(rt)}--${v}">${esc(show(t,d,r))}</a>`:d.t==='choice'&&COL[v]?cell(t,d,r):esc(show(t,d,r))||'<span style="color:var(--mute)">leeg</span>'}</div>`}
+ const a=`id="${id}" data-f="${d.k}"`;
+ switch(d.t){
+  case 'text':return `<textarea ${a} rows="4">${esc(v)}</textarea>`;
+  case 'num':case 'money':case 'pct':return `<input ${a} type="number" step="any" value="${esc(v)}">`;
+  case 'bool':return `<div class="ro"><input ${a} type="checkbox" ${v?'checked':''}></div>`;
+  case 'date':return `<input ${a} type="date" value="${esc(v?String(v).slice(0,10):'')}">`;
+  case 'dt':return `<input ${a} type="datetime-local" value="${esc(v?String(v).replace(' ','T'):'')}">`;
+  case 'choice':return `<select ${a}><option value="">-- Geen --</option>${d.c.map(c=>`<option ${c===v?'selected':''}>${esc(c)}</option>`).join('')}</select>`;
+  case 'ref':case 'poly':{
+   const rt=refOf(d,r);
+   if(!rt)return `<select ${a} disabled><option>${r[d.by]==='all_access'?'Alles (all access)':r[d.by]?'Pas in fase 2':'Kies eerst het type'}</option></select>`;
+   const opts=db[rt].map(x=>[x.id,T[rt].d(x)]).sort((x,y)=>x[1].localeCompare(y[1],'nl'));
+   return `<div class="refw"><select ${a}><option value="">-- Geen --</option>${opts.map(([i,s])=>`<option value="${i}" ${i===v?'selected':''}>${esc(s)}</option>`).join('')}</select><button type="button" ${v!=null?`data-go="${rk(rt)}--${v}"`:'disabled'} title="Record openen" aria-label="Gekoppeld record openen">i</button></div>`}
+  default:return `<input ${a} value="${esc(v)}">`;
+ }
+}
+function formView(t,id){
+ const S=T[t],isNew=id==null,rec=isNew?null:byId(t,id);
+ if(!isNew&&!rec)return `<div class="bar"><h1>${esc(S.s)}</h1></div><div class="empty">Dit record bestaat niet (meer). <a data-go="${rk(t)}">Terug naar ${esc(S.pl.toLowerCase())}</a></div>`;
+ const key=t+':'+(id??'new');
+ if(draftKey!==key){draftKey=key;dirty=false;draft=isNew?{...defaults(t),...newPre}:{...rec};newPre=null}
+ if(!isNew){hist=[{t,id},...hist.filter(h=>!(h.t===t&&h.id===id))].slice(0,12)}
+ const bad=draft._bad||[];
+ const fields=allF(t).filter(d=>!(isNew&&SYS.includes(d))).map(d=>`<div class="fld ${d.t==='text'?'wide':''} ${d.m?'req':''} ${bad.includes(d.k)?'bad':''}"><label for="f_${d.k}" title="${esc(d.k)}">${esc(d.l)}</label>${input(t,d,draft,bad)}</div>`).join('');
+ const acts=isNew?`<button class="pri" data-act="save" data-back="0">Indienen</button>`:
+  `<button data-act="save" data-back="0">Opslaan</button><button class="pri" data-act="save" data-back="1">Bijwerken</button>${(S.ui||[]).map((a,i)=>a.show(rec)?`<button data-act="ui" data-i="${i}">${esc(a.l)}</button>`:'').join('')}<button class="dng" data-act="del">Verwijderen</button>`;
+ let rel='';
+ if(!isNew&&S.rel){
+  const ti=Math.min(relTab[t]||0,S.rel.length-1),counts=S.rel.map(x=>relRows(x,id).length),R0=S.rel[ti];
+  const q=(relQ[t+ti]||'').toLowerCase();
+  const rows=relRows(R0,id).filter(r=>!q||T[R0.t].lc.some(k=>String(show(R0.t,fd(R0.t,k),r)).toLowerCase().includes(q)));
+  const cols=['number',...T[R0.t].lc.filter(k=>k!==R0.fk&&!(R0.w&&k in R0.w))];
+  rel=`<section class="rel"><h2>Gerelateerde lijsten</h2><div class="tabs" role="tablist">${S.rel.map((x,i)=>`<button role="tab" aria-selected="${i===ti}" class="${i===ti?'on':''}" data-act="rtab" data-i="${i}">${esc(x.l)}<span>(${counts[i]})</span></button>`).join('')}</div>
+  <div class="relbox"><div class="relbar"><strong>${esc(R0.l)}</strong><span class="grow"></span><input id="rq" type="search" placeholder="Zoeken en Enter" value="${esc(relQ[t+ti]||'')}" aria-label="Zoeken in gerelateerde lijst"><button data-act="relnew" data-i="${ti}">Nieuw</button></div>${table(R0.t,sortRows(R0.t,rows,null),cols)}</div></section>`;
+ }
+ return `<div class="fhead"><button class="ghost" data-act="back" aria-label="Terug">‹</button><div class="t"><small>${esc(S.s)}${isNew?'':' · '+esc(rec.number)}</small><h1>${isNew?'Nieuw record':esc(S.d(rec))}<span class="dirty" id="dirty" ${dirty?'':'hidden'}>niet opgeslagen</span></h1></div><div class="acts">${acts}</div></div>
+ ${msgBar()}<div class="card"><div class="fields">${fields}</div></div>${rel}`;
+}
+function relRows(x,id){return db[x.t].filter(r=>r[x.fk]===id&&(!x.w||Object.entries(x.w).every(([k,v])=>r[k]===v)))}
+function defaults(t){const o={};T[t].f.forEach(d=>{if(d.t==='choice'&&d.ro)o[d.k]=d.c[0];if(d.t==='bool')o[d.k]=false});if(t==='products'){o.currency='EUR';o.is_active=true}if(t==='users'){o.locale='nl'}if(t==='enrollments'){o.status='actief';o.source='manueel';o.started_at=now()}return o}
+function newRec(t,pre){newPre=pre||{};draftKey=null;const h='new-'+rk(t);if(location.hash.slice(1)===h)render();else location.hash=h}
+function dupCourse(r){
+ const nid=add('courses',{...r,id:0,number:'',created_at:now(),updated_at:now(),title:r.title+' (kopie)',slug:r.slug+'-kopie',status:'concept',published_at:null});
+ db.modules.filter(m=>m.course_id===r.id).forEach(m=>{const mid=add('modules',{...m,course_id:nid,created_at:now(),updated_at:null});db.lessons.filter(l=>l.module_id===m.id).forEach(l=>add('lessons',{...l,module_id:mid,is_preview:l.is_preview,created_at:now(),updated_at:null}))});
+ msg={text:'Kopie gemaakt met alle modules en lessen. Ze staat in concept.'};draftKey=null;location.hash=`courses--${nid}`;
+}
+function save(back){
+ const t=curT,S=T[t];
+ const miss=S.f.filter(d=>d.m&&(draft[d.k]==null||draft[d.k]==='')&&!(d.t==='poly'&&!refOf(d,draft)));
+ if(miss.length){draft._bad=miss.map(d=>d.k);msg={err:1,text:'Vul de verplichte velden in: '+miss.map(d=>d.l).join(', ')+'.'};render();return false}
+ delete draft._bad;
+ if(curId==null){const r={...draft};const nid=add(t,{...r,created_at:now()});afterChange(t,byId(t,nid));msg={text:`${S.s} ${byId(t,nid).number} aangemaakt.`};draftKey=null;dirty=false;location.hash=`${rk(t)}--${nid}`;return true}
+ const rec=byId(t,curId);Object.assign(rec,draft,{updated_at:now()});afterChange(t,rec);dirty=false;draftKey=null;
+ msg={text:`${S.s} ${rec.number} bijgewerkt.`};
+ if(back){goBack()}else render();
+ return true;
+}
+function afterChange(t,r){if(t==='lesson_progress')recalcFor(r)}
+function goBack(){if(history.length>1&&navCount>1)history.back();else location.hash=rk(curT)}
+
+/* ---------- other views ---------- */
+function home(){
+ const n=(t,fn)=>db[t].filter(fn).length;
+ const cp=db.course_progress;const avg=cp.length?Math.round(cp.reduce((s,x)=>s+(x.percent_complete||0),0)/cp.length):0;
+ const tiles=[['Actieve gebruikers',n('users',r=>r.status==='actief'),'users',[{f:'status',op:'is',v:'actief'}]],['Actieve inschrijvingen',n('enrollments',r=>r.status==='actief'),'enrollments',[{f:'status',op:'is',v:'actief'}]],['Gepubliceerde cursussen',n('courses',r=>r.status==='gepubliceerd'),'courses',[{f:'status',op:'is',v:'gepubliceerd'}]],['Gemiddelde cursusvoortgang',avg+'%','course_progress',[]]];
+ const per=db.learning_programs.map(p=>[p,n('enrollments',e=>e.target_type==='program'&&e.target_id===p.id&&e.status==='actief')]);
+ const mx=Math.max(1,...per.map(x=>x[1]));
+ const recent=db.enrollments.slice().sort((a,b)=>b.started_at.localeCompare(a.started_at)).slice(0,6);
+ const todo=db.courses.filter(c=>c.status==='concept');
+ return `<div class="home"><h1>Welkom terug, Lotte</h1><p class="sub">Overzicht van het leerplatform op ${new Date().toLocaleDateString('nl-BE',{weekday:'long',day:'numeric',month:'long'})}.</p>
+ <div class="tiles">${tiles.map(([l,v,t],i)=>`<button class="tile" data-act="tile" data-i="${i}"><span>${esc(l)}</span><b>${esc(v)}</b><span>Open ${esc(T[t].pl.toLowerCase())} ›</span></button>`).join('')}</div>
+ <div class="cols">
+  <div class="card"><h2>Actieve inschrijvingen per leerprogramma</h2><div class="bars">${per.map(([p,c])=>`<div class="brow"><a data-go="learning-programs--${p.id}">${esc(p.title)}</a><em>${c}</em><i><b style="width:${c/mx*100}%"></b></i></div>`).join('')}</div></div>
+  <div class="card"><h2>Recente inschrijvingen</h2>${table('enrollments',recent,['number','user_id','target_id','status'])}</div>
+  <div class="card"><h2>Cursussen in concept</h2>${table('courses',todo,['number','title','level','updated_at'])}</div>
+ </div><p class="note">Voorbeelddata voor het prototype. Namen en e-mailadressen zijn verzonnen.</p></div>`;
+ }
+home.tiles=[[{f:'status',op:'is',v:'actief'}],[{f:'status',op:'is',v:'actief'}],[{f:'status',op:'is',v:'gepubliceerd'}],[]];
+home.tt=['users','enrollments','courses','course_progress'];
+function search(){
+ const q=gq.toLowerCase();
+ const res=Object.keys(T).map(t=>[t,q?db[t].filter(r=>r.number.toLowerCase().includes(q)||T[t].d(r).toLowerCase().includes(q)||T[t].lc.some(k=>String(show(t,fd(t,k),r)).toLowerCase()===q)):[]]).filter(x=>x[1].length);
+ return `<div class="bar"><h1>Zoekresultaten voor “${esc(gq)}”</h1></div>${res.length?res.map(([t,rs])=>`<div class="rel" style="margin-top:16px"><h2>${esc(T[t].pl)} (${rs.length})</h2>${table(t,rs.slice(0,8),['number',...T[t].lc.slice(0,4)])}${rs.length>8?`<div class="pager"><a data-act="seeall" data-t="${t}">Alle ${rs.length} tonen in de lijst ›</a></div>`:''}</div>`).join(''):`<div class="empty">Niets gevonden. Zoek op naam, titel of nummer, bijvoorbeeld CRS0003.</div>`}`;
+}
+function later(k){const [,l,ph,ents]=LATER[k];return `<div class="bar"><h1>${esc(l)}</h1></div><div class="card" style="padding:20px;max-width:720px"><p style="margin-top:0"><strong>Fase ${ph}.</strong> Dit onderdeel zit niet in de MVP van het datamodel. Het komt hier als eigen module met lijst, formulier en gerelateerde lijsten, net als de rest.</p><p>Tabellen: <code>${esc(ents)}</code></p><p style="margin-bottom:0"><a data-go="overzicht">Terug naar het overzicht</a></p></div>`}
+
+/* ---------- navigator ---------- */
+function renderNav(){
+ const route=location.hash.slice(1)||'overzicht',curKey=route.split('--')[0];
+ const item=x=>{
+  if(Array.isArray(x)){const [k,l,ph]=x;return {k,l,ph}}
+  return {k:rk(x),l:T[x].pl,t:x};
+ };
+ const q=navQ.toLowerCase();
+ const li=(it)=>`<li><a data-go="${it.k}" class="${it.k===curKey||('new-'+it.k)===curKey?'on':''} ${it.ph?'off':''}">${esc(it.l)}${it.ph?`<em>fase ${it.ph}</em>`:''}</a>${it.t?`<button class="star ${fav.has(it.t)?'on':''}" data-act="fav" data-t="${it.t}" aria-label="Favoriet">${fav.has(it.t)?'★':'☆'}</button>`:''}</li>`;
+ let body='';
+ if(navTab==='all'){
+  body=NAV.map(([g,items])=>{
+   const its=items.map(item).filter(it=>!q||it.l.toLowerCase().includes(q)||g.toLowerCase().includes(q)||(it.t||'').includes(q));
+   if(!its.length)return '';
+   return `<div class="ng ${shut.has(g)&&!q?'shut':''}"><button data-act="grp" data-g="${esc(g)}" aria-expanded="${!(shut.has(g)&&!q)}"><span>▾</span>${esc(g)}</button><ul>${its.map(li).join('')}</ul></div>`;
+  }).join('')||`<div class="nempty">Geen modules voor “${esc(navQ)}”.</div>`;
+ }else if(navTab==='fav'){
+  const its=[...fav].filter(t=>T[t]).map(item);
+  body=its.length?`<div class="ng"><ul style="margin-top:6px">${its.map(li).join('')}</ul></div>`:`<div class="nempty">Nog geen favorieten. Klik op de ster naast een module.</div>`;
+ }else{
+  body=hist.length?`<div class="ng"><ul style="margin-top:6px">${hist.map(h=>{const r=byId(h.t,h.id);return r?`<li><a data-go="${rk(h.t)}--${h.id}">${esc(T[h.t].d(r))}<br><small style="color:#90a4af">${esc(T[h.t].s)} · ${esc(r.number)}</small></a></li>`:''}).join('')}</ul></div>`:`<div class="nempty">Records die je opent verschijnen hier.</div>`;
+ }
+ $('#nav').innerHTML=`<div class="nf"><input id="nq" type="search" placeholder="Filter navigator" value="${esc(navQ)}" aria-label="Filter navigator"></div>
+ <div class="ntabs" role="tablist">${[['all','Alles'],['fav','Favorieten'],['hist','Historie']].map(([k,l])=>`<button role="tab" class="${navTab===k?'on':''}" data-act="ntab" data-k="${k}">${l}</button>`).join('')}</div>
+ <div style="padding:6px 0">${body}</div><div class="nfoot">Prototype · MVP-tabellen uit het datamodel</div>`;
+}
+
+/* ---------- router ---------- */
+let navCount=0;
+function render(){
+ const route=location.hash.slice(1)||'overzicht';
+ const [a,b]=route.split('--');let html;curT=null;curId=null;
+ if(route==='overzicht')html=home();
+ else if(route==='zoeken')html=search();
+ else if(LATER[route])html=later(route);
+ else if(a.startsWith('new-')&&KT[a.slice(4)]){curT=KT[a.slice(4)];html=formView(curT,null)}
+ else if(KT[a]&&b){curT=KT[a];curId=Number(b);html=formView(curT,curId)}
+ else if(KT[a]){curT=KT[a];html=listView(curT)}
+ else html=`<div class="empty">Pagina niet gevonden. <a data-go="overzicht">Naar het overzicht</a></div>`;
+ const m=$('#main');m.innerHTML=html;
+ renderNav();
+ if(KT[a]&&!b&&curT)condValue();
+}
+addEventListener('hashchange',()=>{navCount++;m0();render();$('#main').scrollTop=0});
+function m0(){document.body.classList.remove('navopen')}
+
+/* ---------- modal & context menu ---------- */
+let onOk=null;
+function ask(title,body,ok,label){$('#mt').textContent=title;$('#mb').textContent=body;$('#mok').textContent=label||'Bevestigen';onOk=ok;$('#modal').classList.add('open');$('#mok').focus()}
+function closeModal(){$('#modal').classList.remove('open');onOk=null}
+function refCount(t,id){let n=0;for(const x of Object.keys(T))for(const d of T[x].f){if(d.t==='ref'&&d.r===t)n+=db[x].filter(r=>r[d.k]===id).length;if(d.t==='poly'&&Object.values(d.map).includes(t))n+=db[x].filter(r=>d.map[r[d.by]]===t&&r[d.k]===id).length}return n}
+function del(t,ids){db[t]=db[t].filter(r=>!ids.includes(r.id));ls(t).sel.clear();hist=hist.filter(h=>!(h.t===t&&ids.includes(h.id)))}
+
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{
+ const ctx=$('#ctx');if(!e.target.closest('#ctx'))ctx.classList.remove('open');
+ const g=e.target.closest('[data-go]');
+ if(g&&!g.disabled){e.preventDefault();const h=g.dataset.go;if(location.hash.slice(1)===h)render();else location.hash=h;return}
+ const el=e.target.closest('[data-act],[data-sort],[data-crumb]');if(!el)return;
+ const t=curT,st=t?ls(t):null;
+ if(el.dataset.sort){const k=el.dataset.sort;st.sort=st.sort&&st.sort.k===k?{k,d:-st.sort.d}:{k,d:1};render();return}
+ if(el.dataset.crumb!=null){st.conds=st.conds.slice(0,Number(el.dataset.crumb)+1);if(el.dataset.crumb==='-1')st.q='';st.page=0;render();return}
+ const act=el.dataset.act;
+ switch(act){
+  case 'grp':{const k=el.dataset.g;shut.has(k)?shut.delete(k):shut.add(k);store.set('dbp-shut',[...shut]);renderNav();break}
+  case 'ntab':navTab=el.dataset.k;renderNav();break;
+  case 'fav':{const k=el.dataset.t;fav.has(k)?fav.delete(k):fav.add(k);store.set('dbp-fav',[...fav]);renderNav();break}
+  case 'new':newRec(t,{});break;
+  case 'cond':{const c=$('#cond');c.classList.toggle('open');if(c.classList.contains('open'))condValue();break}
+  case 'addcond':{const cv=$('#cv');st.conds.push({f:$('#cf').value,op:$('#co').value,v:cv?cv.value:''});st.page=0;render();break}
+  case 'pg':st.page+=Number(el.dataset.d);render();break;
+  case 'sel':{const id=Number(el.dataset.id);el.checked?st.sel.add(id):st.sel.delete(id);render();break}
+  case 'selall':{const rows=rowsOf(t).slice(st.page*PAGE,st.page*PAGE+PAGE);if(el.checked)rows.forEach(r=>st.sel.add(r.id));else rows.forEach(r=>st.sel.delete(r.id));render();break}
+  case 'closemsg':el.parentElement.remove();break;
+  case 'back':if(dirty)ask('Wijzigingen niet opgeslagen','Wil je dit record verlaten zonder je wijzigingen op te slaan?',()=>{dirty=false;draftKey=null;goBack()},'Verlaten');else goBack();break;
+  case 'save':save(el.dataset.back==='1');break;
+  case 'ui':{const a=T[t].ui[Number(el.dataset.i)],rec=byId(t,curId);const d={...draft};delete d._bad;Object.assign(rec,d,{updated_at:now()});const m=a.run(rec);draftKey=null;dirty=false;if(m!==null){msg={text:m};render()}break}
+  case 'del':{const rec=byId(t,curId),n=refCount(t,curId);ask(`${T[t].s} ${rec.number} verwijderen?`,`“${T[t].d(rec)}” wordt verwijderd.${n?` ${n} andere records verwijzen hiernaar en houden een lege verwijzing.`:''} Dit kan niet ongedaan gemaakt worden.`,()=>{del(t,[curId]);msg={text:`${T[t].s} ${rec.number} verwijderd.`};draftKey=null;dirty=false;location.hash=rk(t)},'Verwijderen');break}
+  case 'rtab':relTab[t]=Number(el.dataset.i);render();break;
+  case 'relnew':{const x=T[t].rel[Number(el.dataset.i)];const pre={[x.fk]:curId,...(x.w||{})};if('position'in(fd(x.t,'position')?{position:1}:{}))pre.position=nextPos(x.t,x.fk,curId);newRec(x.t,pre);break}
+  case 'tile':{const i=Number(el.dataset.i),tt=home.tt[i];ls(tt).conds=home.tiles[i].map(c=>({...c}));ls(tt).page=0;location.hash=rk(tt);break}
+  case 'seeall':{const tt=el.dataset.t;ls(tt).q=gq;ls(tt).qf='_all';location.hash=rk(tt);break}
+  case 'mok':{const f=onOk;closeModal();f&&f();break}
+  case 'mno':closeModal();break;
+  case 'filt':{const {t:tt,f:k,v}=el.dataset;ls(tt).conds.push({f:k,op:el.dataset.op,v});ls(tt).page=0;ctx.classList.remove('open');if(curT===tt&&curId==null)render();else location.hash=rk(tt);break}
+ }
+});
+document.addEventListener('change',e=>{
+ const el=e.target;
+ if(el.id==='bulk'&&el.value){
+  const t=curT,st=ls(t),ids=[...st.sel],v=el.value;
+  if(v==='del'){ask(`${ids.length} records verwijderen?`,`De geselecteerde ${T[t].pl.toLowerCase()} worden verwijderd. Dit kan niet ongedaan gemaakt worden.`,()=>{del(t,ids);msg={text:`${ids.length} records verwijderd.`};render()},'Verwijderen');el.value='';return}
+  const a=T[t].ui[Number(v)];let n=0;ids.forEach(id=>{const r=byId(t,id);if(r&&a.show(r)){a.run(r);r.updated_at=now();n++}});
+  st.sel.clear();msg={text:`${a.l}: ${n} van ${ids.length} records bijgewerkt${n<ids.length?' (de rest kwam niet in aanmerking)':''}.`};render();return;
+ }
+ if(el.id==='cf'||el.id==='co'){condValue();return}
+ if(el.id==='qf'){ls(curT).qf=el.value;if(ls(curT).q)render();return}
+ onField(e);
+});
+document.addEventListener('input',e=>{if(e.target.dataset.f&&e.target.matches('input:not([type=checkbox]),textarea'))onField(e)});
+function onField(e){
+ const el=e.target,k=el.dataset.f;if(!k||!draft||!curT)return;
+ const d=fd(curT,k);let v;
+ if(d.t==='bool')v=el.checked;
+ else if(['num','money','pct'].includes(d.t))v=el.value===''?null:Number(el.value);
+ else if(d.t==='ref'||d.t==='poly')v=el.value?Number(el.value):null;
+ else if(d.t==='dt')v=el.value?el.value.replace('T',' '):null;
+ else v=el.value;
+ draft[k]=v;dirty=true;const dl=$('#dirty');if(dl)dl.hidden=false;
+ if(d.t==='ref'||d.t==='poly'){const b=el.parentElement.querySelector('button');if(b){if(v!=null){b.dataset.go=`${rk(refOf(d,draft))}--${v}`;b.disabled=false}else{delete b.dataset.go;b.disabled=true}}}
+ const dep=T[curT].f.find(x=>x.t==='poly'&&x.by===k);
+ if(dep&&e.type==='change'){draft[dep.k]=null;render()}
+}
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){closeModal();$('#ctx').classList.remove('open')}
+ if(e.key!=='Enter')return;
+ const el=e.target;
+ if(el.id==='q'){const st=ls(curT);st.q=el.value.trim();st.page=0;render();const q=$('#q');q&&q.focus()}
+ if(el.id==='rq'){const ti=Math.min(relTab[curT]||0,T[curT].rel.length-1);relQ[curT+ti]=el.value.trim();render();const r=$('#rq');r&&r.focus()}
+});
+document.addEventListener('contextmenu',e=>{
+ const td=e.target.closest('td[data-f]');if(!td)return;
+ const t=td.dataset.t,k=td.dataset.f,r=byId(t,Number(td.dataset.id));if(!r)return;
+ e.preventDefault();const v=String(show(t,fd(t,k),r));const c=$('#ctx');
+ c.innerHTML=`<button data-act="filt" data-t="${t}" data-f="${k}" data-op="is" data-v="${esc(v)}">Toon overeenkomend: ${esc(v.slice(0,30)||'leeg')}</button><button data-act="filt" data-t="${t}" data-f="${k}" data-op="is niet" data-v="${esc(v)}">Filter uit: ${esc(v.slice(0,30)||'leeg')}</button><button data-go="${rk(t)}--${r.id}">Record openen</button>`;
+ c.style.left=Math.min(e.clientX,innerWidth-240)+'px';c.style.top=Math.min(e.clientY,innerHeight-140)+'px';c.classList.add('open');
+});
+$('#nav').addEventListener('input',e=>{if(e.target.id==='nq'){navQ=e.target.value;navTab='all';renderNav();const n=$('#nq');n.focus();n.setSelectionRange(n.value.length,n.value.length)}});
+$('#gsf').addEventListener('submit',e=>{e.preventDefault();gq=$('#gs').value.trim();if(!gq)return;if(location.hash==='#zoeken')render();else location.hash='zoeken'});
+$('#navbtn').addEventListener('click',()=>{if(matchMedia('(max-width:900px)').matches)document.body.classList.toggle('navopen');else document.body.classList.toggle('navclosed')});
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+
+render();
+}
+</script>
+</body>
+</html>
