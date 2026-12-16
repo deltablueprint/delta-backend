@@ -778,7 +778,10 @@ export interface paths {
         /** Leertrajecten */
         get: operations["adminListPrograms"];
         put?: never;
-        /** Leertraject aanmaken */
+        /**
+         * Leertraject aanmaken
+         * @description Een nieuw leertraject is een concept (`draft`). Zet de cursussen met `PUT /admin/programs/{id}/items` en publiceer daarna met `status: published`.
+         */
         post: operations["adminCreateProgram"];
         delete?: never;
         options?: never;
@@ -799,11 +802,17 @@ export interface paths {
         get: operations["adminGetProgram"];
         put?: never;
         post?: never;
-        /** Leertraject verwijderen */
+        /**
+         * Leertraject verwijderen
+         * @description Geeft 409 als er inschrijvingen of producten aan hangen; archiveer het dan.
+         */
         delete: operations["adminDeleteProgram"];
         options?: never;
         head?: never;
-        /** Leertraject wijzigen */
+        /**
+         * Leertraject wijzigen
+         * @description Publiceren (`status: published`) kan pas als het traject minstens één cursus heeft en alle cursussen erin gepubliceerd zijn.
+         */
         patch: operations["adminUpdateProgram"];
         trace?: never;
     };
@@ -820,6 +829,8 @@ export interface paths {
         /**
          * Cursussen en volgorde van een leertraject in één keer zetten
          * @description De volgorde in de array is de `position`. Handig voor slepen en neerzetten.
+         *     Elke cursus maar één keer. `unlock_after_course_id` moet een cursus zijn die eerder in de lijst staat.
+         *     In een gepubliceerd traject mogen geen conceptcursussen.
          */
         put: operations["adminReplaceProgramItems"];
         post?: never;
@@ -1442,7 +1453,10 @@ export interface components {
             /** @example 4 */
             course_count: number;
             access: components["schemas"]["AccessInfo"];
-            /** @example 25 */
+            /**
+             * @description Gemiddelde voortgang van de verplichte cursussen (alle cursussen als er geen verplichte zijn). null zolang geen enkele cursus gestart is.
+             * @example 25
+             */
             percent_complete: number | null;
         };
         ProgramDetail: components["schemas"]["ProgramSummary"] & {
@@ -1452,7 +1466,8 @@ export interface components {
                 /** @example true */
                 is_required: boolean;
                 /**
-                 * @description false als een vorig verplicht item nog niet af is (bij is_sequential).
+                 * @description false als een vorig verplicht item nog niet af is (bij is_sequential), of als de cursus uit
+                 *     `unlock_after` nog niet af is. Een cursus die al gestart is, blijft open.
                  * @example true
                  */
                 unlocked: boolean;
@@ -1477,6 +1492,7 @@ export interface components {
                 /** @example 1 */
                 courses_completed: number;
             };
+            /** @description Het leertraject waarin de cursist ingeschreven is (bij meerdere het laatst gebruikte dat nog niet af is). null zonder inschrijving op een traject. */
             active_program: components["schemas"]["ProgramDetail"] | null;
             /** @description Aanbevolen cursussen voor het beleggersprofiel. */
             recommended: components["schemas"]["CourseSummary"][];
@@ -1797,6 +1813,9 @@ export interface components {
             investor_profile_id?: string | null;
             /** @example true */
             is_sequential: boolean;
+            status: components["schemas"]["CourseStatus"];
+            /** Format: date-time */
+            readonly published_at: string | null;
             items: components["schemas"]["ProgramItem"][];
         } & components["schemas"]["Timestamps"];
         AdminProgramInput: {
@@ -1808,6 +1827,8 @@ export interface components {
             /** Format: uuid */
             investor_profile_id?: string | null;
             is_sequential?: boolean;
+            /** @description Standaard `draft` bij aanmaken. Enkel gepubliceerde trajecten staan in de catalogus. */
+            status?: components["schemas"]["CourseStatus"];
         };
         ProgramItem: {
             /** Format: uuid */
@@ -1816,6 +1837,7 @@ export interface components {
             course_id: string;
             /** @example ETF's van nul tot portefeuille */
             course_title: string;
+            course_status: components["schemas"]["CourseStatus"];
             /** @example 1 */
             position: number;
             /** @example true */
@@ -3454,6 +3476,8 @@ export interface operations {
                 sort?: components["parameters"]["Sort"];
                 /** @description Vrije zoekterm (naam, titel, e-mail). */
                 q?: components["parameters"]["Q"];
+                status?: components["schemas"]["CourseStatus"];
+                investor_profile_id?: string;
             };
             header?: never;
             path?: never;
@@ -3496,6 +3520,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdminProgram"];
                 };
             };
+            409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationError"];
         };
     };
@@ -3569,6 +3594,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
         };
     };
     adminReplaceProgramItems: {

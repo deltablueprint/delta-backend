@@ -29,7 +29,7 @@ export const outlineInclude = {
 export type OutlineCourse = Prisma.CourseGetPayload<{ include: typeof outlineInclude }>;
 
 /** Mag deze gebruiker de cursus in de catalogus zien? Gepubliceerd, of gearchiveerd met toegang. */
-function visible(course: { id: string; status: string }, access: Access) {
+export function visible(course: { id: string; status: string }, access: Access) {
   if (course.status === 'published') return true;
   if (course.status === 'archived') return access.hasCourse(course.id);
   return access.staff; // concept: enkel als voorbeeld voor admin en instructor

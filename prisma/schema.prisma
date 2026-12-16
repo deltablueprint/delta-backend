@@ -339,11 +339,15 @@ model LearningProgram {
   cover_image         String?
   investor_profile_id String?          @db.Uuid
   is_sequential       Boolean          @default(true)
+  // Niet in het oorspronkelijke datamodel: een traject is eerst een concept, zoals een cursus.
+  status              CourseStatus     @default(draft)
+  published_at        DateTime?
   created_at          DateTime         @default(now())
   updated_at          DateTime         @updatedAt
   investor_profile    InvestorProfile? @relation(fields: [investor_profile_id], references: [id])
   items               ProgramItem[]
 
+  @@index([status])
   @@map("learning_programs")
 }
 
@@ -356,8 +360,11 @@ model ProgramItem {
   unlock_after_item_id String?         @db.Uuid
   program              LearningProgram @relation(fields: [program_id], references: [id], onDelete: Cascade)
   course               Course          @relation(fields: [course_id], references: [id])
+  unlock_after         ProgramItem?    @relation("ProgramItemUnlock", fields: [unlock_after_item_id], references: [id], onDelete: SetNull)
+  unlocks              ProgramItem[]   @relation("ProgramItemUnlock")
 
   @@unique([program_id, course_id])
+  @@index([course_id])
   @@map("program_items")
 }
 

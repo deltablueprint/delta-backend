@@ -26,6 +26,7 @@ export class Access {
     readonly userId: string | null,
     readonly staff: boolean,
     private courses: Map<string, CourseAccess>,
+    private programs: Map<string, CourseAccess> = new Map(),
   ) {}
 
   static anonymous() {
@@ -50,22 +51,26 @@ export class Access {
       : [];
 
     const courses = new Map<string, CourseAccess>();
-    const add = (courseId: string, e: (typeof enrollments)[number]) => {
-      const cur = courses.get(courseId);
+    const programs = new Map<string, CourseAccess>();
+    const add = (map: Map<string, CourseAccess>, id: string, e: (typeof enrollments)[number]) => {
+      const cur = map.get(id);
       if (!cur) {
-        courses.set(courseId, { enrollment_id: e.id, expires_at: e.expires_at, started_at: e.started_at });
+        map.set(id, { enrollment_id: e.id, expires_at: e.expires_at, started_at: e.started_at });
         return;
       }
       // De vroegste start telt voor drip; de langst geldige inschrijving wordt getoond.
       const startedAt = e.started_at < cur.started_at ? e.started_at : cur.started_at;
       const longer = cur.expires_at !== null && (e.expires_at === null || e.expires_at > cur.expires_at);
-      courses.set(courseId, longer ? { enrollment_id: e.id, expires_at: e.expires_at, started_at: startedAt } : { ...cur, started_at: startedAt });
+      map.set(id, longer ? { enrollment_id: e.id, expires_at: e.expires_at, started_at: startedAt } : { ...cur, started_at: startedAt });
     };
     for (const e of enrollments) {
-      if (e.target_type === 'course') add(e.target_id, e);
-      else for (const item of items) if (item.program_id === e.target_id) add(item.course_id, e);
+      if (e.target_type === 'course') add(courses, e.target_id, e);
+      else {
+        add(programs, e.target_id, e);
+        for (const item of items) if (item.program_id === e.target_id) add(courses, item.course_id, e);
+      }
     }
-    return new Access(userId, roles.some((r) => STAFF_ROLES.includes(r)), courses);
+    return new Access(userId, roles.some((r) => STAFF_ROLES.includes(r)), courses, programs);
   }
 
   hasCourse(courseId: string): boolean {
@@ -76,6 +81,22 @@ export class Access {
     const a = this.courses.get(courseId);
     if (a) return { has_access: true, enrollment_id: a.enrollment_id, expires_at: a.expires_at?.toISOString() ?? null };
     return { has_access: this.staff, enrollment_id: null, expires_at: null };
+  }
+
+  hasProgram(programId: string): boolean {
+    return this.staff || this.programs.has(programId);
+  }
+
+  /** Toegang tot een leertraject: enkel via een inschrijving op het traject zelf. */
+  programInfo(programId: string): S['AccessInfo'] {
+    const a = this.programs.get(programId);
+    if (a) return { has_access: true, enrollment_id: a.enrollment_id, expires_at: a.expires_at?.toISOString() ?? null };
+    return { has_access: this.staff, enrollment_id: null, expires_at: null };
+  }
+
+  /** De leertrajecten met een actieve inschrijving, met de start van die inschrijving. */
+  enrolledPrograms(): { program_id: string; started_at: Date }[] {
+    return [...this.programs.entries()].map(([program_id, a]) => ({ program_id, started_at: a.started_at }));
   }
 
   /**

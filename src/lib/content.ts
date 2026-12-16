@@ -31,6 +31,15 @@ export async function freeCourseSlug(tx: Tx, base: string): Promise<string> {
   for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
 }
 
+/** Zelfde voor leertrajecten (eigen slugs, los van de cursussen). */
+export async function freeProgramSlug(tx: Tx, base: string): Promise<string> {
+  const taken = new Set(
+    (await tx.learningProgram.findMany({ where: { slug: { startsWith: base } }, select: { slug: true } })).map((c) => c.slug),
+  );
+  if (!taken.has(base)) return base;
+  for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
 // ---------------------------------------------------------------- volgorde
 
 /**

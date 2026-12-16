@@ -1127,6 +1127,12 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/Sort'
         - $ref: '#/components/parameters/Q'
+        - in: query
+          name: status
+          schema: { $ref: '#/components/schemas/CourseStatus' }
+        - in: query
+          name: investor_profile_id
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: OK
@@ -1144,6 +1150,7 @@ paths:
       tags: [admin-content]
       operationId: adminCreateProgram
       summary: Leertraject aanmaken
+      description: 'Een nieuw leertraject is een concept (`draft`). Zet de cursussen met `PUT /admin/programs/{id}/items` en publiceer daarna met `status: published`.'
       requestBody:
         required: true
         content:
@@ -1155,6 +1162,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminProgram' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
   /admin/programs/{id}:
     parameters:
@@ -1174,6 +1182,8 @@ paths:
       tags: [admin-content]
       operationId: adminUpdateProgram
       summary: Leertraject wijzigen
+      description: >-
+        Publiceren (`status: published`) kan pas als het traject minstens één cursus heeft en alle cursussen erin gepubliceerd zijn.
       requestBody:
         required: true
         content:
@@ -1186,10 +1196,12 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AdminProgram' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
     delete:
       tags: [admin-content]
       operationId: adminDeleteProgram
       summary: Leertraject verwijderen
+      description: Geeft 409 als er inschrijvingen of producten aan hangen; archiveer het dan.
       responses:
         '204': { description: Verwijderd. }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1201,7 +1213,10 @@ paths:
       tags: [admin-content]
       operationId: adminReplaceProgramItems
       summary: Cursussen en volgorde van een leertraject in één keer zetten
-      description: De volgorde in de array is de `position`. Handig voor slepen en neerzetten.
+      description: |
+        De volgorde in de array is de `position`. Handig voor slepen en neerzetten.
+        Elke cursus maar één keer. `unlock_after_course_id` moet een cursus zijn die eerder in de lijst staat.
+        In een gepubliceerd traject mogen geen conceptcursussen.
       requestBody:
         required: true
         content:
@@ -1928,7 +1943,10 @@ components:
         is_sequential: { type: boolean, example: true }
         course_count: { type: integer, example: 4 }
         access: { $ref: '#/components/schemas/AccessInfo' }
-        percent_complete: { type: [integer, 'null'], example: 25 }
+        percent_complete:
+          type: [integer, 'null']
+          description: Gemiddelde voortgang van de verplichte cursussen (alle cursussen als er geen verplichte zijn). null zolang geen enkele cursus gestart is.
+          example: 25
     ProgramDetail:
       allOf:
         - $ref: '#/components/schemas/ProgramSummary'
@@ -1945,7 +1963,9 @@ components:
                   is_required: { type: boolean, example: true }
                   unlocked:
                     type: boolean
-                    description: false als een vorig verplicht item nog niet af is (bij is_sequential).
+                    description: |
+                      false als een vorig verplicht item nog niet af is (bij is_sequential), of als de cursus uit
+                      `unlock_after` nog niet af is. Een cursus die al gestart is, blijft open.
                     example: true
                   course: { $ref: '#/components/schemas/CourseSummary' }
     Dashboard:
@@ -1969,6 +1989,7 @@ components:
             minutes_learned: { type: integer, example: 134 }
             courses_completed: { type: integer, example: 1 }
         active_program:
+          description: Het leertraject waarin de cursist ingeschreven is (bij meerdere het laatst gebruikte dat nog niet af is). null zonder inschrijving op een traject.
           oneOf:
             - { $ref: '#/components/schemas/ProgramDetail' }
             - { type: 'null' }
@@ -2216,7 +2237,7 @@ components:
     AdminProgram:
       allOf:
         - type: object
-          required: [id, title, slug, description, is_sequential, items]
+          required: [id, title, slug, description, is_sequential, status, published_at, items]
           properties:
             id: { type: string, format: uuid }
             title: { type: string, example: Leertraject kapitaal opbouwen }
@@ -2225,6 +2246,9 @@ components:
             cover_image: { type: [string, 'null'], format: uri }
             investor_profile_id: { type: [string, 'null'], format: uuid }
             is_sequential: { type: boolean, example: true }
+            status:
+              $ref: '#/components/schemas/CourseStatus'
+            published_at: { type: [string, 'null'], format: date-time, readOnly: true }
             items:
               type: array
               items: { $ref: '#/components/schemas/ProgramItem' }
@@ -2238,13 +2262,17 @@ components:
         cover_image: { type: [string, 'null'], format: uri }
         investor_profile_id: { type: [string, 'null'], format: uuid }
         is_sequential: { type: boolean }
+        status:
+          $ref: '#/components/schemas/CourseStatus'
+          description: Standaard `draft` bij aanmaken. Enkel gepubliceerde trajecten staan in de catalogus.
     ProgramItem:
       type: object
-      required: [id, course_id, course_title, position, is_required, unlock_after_item_id]
+      required: [id, course_id, course_title, course_status, position, is_required, unlock_after_item_id]
       properties:
         id: { type: string, format: uuid }
         course_id: { type: string, format: uuid }
         course_title: { type: string, example: "ETF's van nul tot portefeuille" }
+        course_status: { $ref: '#/components/schemas/CourseStatus' }
         position: { type: integer, example: 1 }
         is_required: { type: boolean, example: true }
         unlock_after_item_id: { type: [string, 'null'], format: uuid }
