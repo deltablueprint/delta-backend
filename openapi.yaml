@@ -43,6 +43,8 @@ tags:
     description: Lessen openen en voortgang bijhouden.
   - name: shop
     description: Producten en Stripe Checkout.
+  - name: certificates
+    description: Certificaten bij een afgewerkte cursus of een afgewerkt leertraject, en de publieke verificatie.
   - name: tools
     description: Rekentools en opgeslagen berekeningen.
   - name: admin-users
@@ -467,6 +469,7 @@ paths:
       description: |
         Stuur tijdens een video periodiek `last_position_seconds` en `percent_watched`.
         Stuur `status: completed` bij "Markeer als voltooid". De cursusvoortgang wordt meteen herberekend.
+        Een quizles met vragen kan enkel voltooid worden na een geslaagde poging (anders 409).
       parameters:
         - $ref: '#/components/parameters/LessonId'
       requestBody:
@@ -486,6 +489,123 @@ paths:
                   lesson: { $ref: '#/components/schemas/LessonProgress' }
                   course: { $ref: '#/components/schemas/CourseProgress' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /lessons/{lesson_id}/quiz:
+    get:
+      tags: [learning]
+      operationId: getLessonQuiz
+      summary: De quiz van een les, zonder de juiste antwoorden
+      description: |
+        Voor een les van het type `quiz`. Geeft de vragen (zonder wat juist is), de slaagscore,
+        het aantal pogingen en hoe de cursist ervoor staat. Zelfde toegangsregels als `GET /lessons/{id}`.
+      parameters:
+        - $ref: '#/components/parameters/LessonId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quiz' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /lessons/{lesson_id}/quiz/attempts:
+    parameters:
+      - $ref: '#/components/parameters/LessonId'
+    get:
+      tags: [learning]
+      operationId: listMyQuizAttempts
+      summary: Eigen pogingen voor deze quiz, nieuwste eerst
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/QuizAttempt' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [learning]
+      operationId: submitQuizAttempt
+      summary: Antwoorden indienen en laten nakijken
+      description: |
+        Elke vraag moet beantwoord zijn. De score is het percentage juiste vragen, naar beneden afgerond;
+        een vraag met meerdere juiste antwoorden is enkel juist als precies die antwoorden gekozen zijn.
+        Bij `score_percent >= pass_percent` is de poging geslaagd en wordt de les voltooid (de cursusvoortgang
+        en de volgorde van lessen en cursussen volgen meteen). 409 als er geen pogingen meer over zijn.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QuizAttemptInput' }
+      responses:
+        '201':
+          description: Nagekeken.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuizAttempt' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  # ---------------------------------------------------------------- certificaten
+  /me/certificates:
+    get:
+      tags: [certificates]
+      operationId: listMyCertificates
+      summary: Eigen certificaten, nieuwste eerst
+      description: Ook ingetrokken certificaten staan erin, met `revoked_at`.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Certificate' }
+  /certificates/{code}:
+    get:
+      tags: [certificates]
+      operationId: verifyCertificate
+      summary: Een certificaat controleren met de code (publiek)
+      description: Voor de verificatiepagina. Zonder login; geeft enkel naam, titel en datum.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CertificateCode'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CertificateVerification' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /certificates/{code}/pdf:
+    get:
+      tags: [certificates]
+      operationId: downloadCertificatePdf
+      summary: Het certificaat als pdf (publiek, met de code)
+      description: A4 liggend. 404 als het certificaat ingetrokken is.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CertificateCode'
+      responses:
+        '200':
+          description: De pdf.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
         '404': { $ref: '#/components/responses/NotFound' }
 
   # ---------------------------------------------------------------- shop
@@ -585,6 +705,7 @@ paths:
       tags: [admin-progress]
       operationId: getAdminStats
       summary: Cijfers voor het beheeroverzicht
+      description: Rollen `admin`, `instructor` en `support`.
       responses:
         '200':
           description: OK
@@ -999,6 +1120,49 @@ paths:
       tags: [admin-content]
       operationId: adminDeleteLesson
       summary: Les verwijderen
+      responses:
+        '204': { description: Verwijderd. }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/lessons/{id}/quiz:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [admin-content]
+      operationId: adminGetQuiz
+      summary: De quiz van een les, met de juiste antwoorden
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminQuiz' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [admin-content]
+      operationId: adminReplaceQuiz
+      summary: Quiz instellen en vragen in één keer zetten
+      description: |
+        Maakt de quiz aan of vervangt ze. Enkel voor een les van het type `quiz`. De volgorde in `questions`
+        is de `position`. Een vraag met `id` blijft dezelfde vraag; vragen die niet meer in de lijst staan,
+        verdwijnen. Eerdere pogingen blijven bewaard zoals ze nagekeken zijn.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminQuizInput' }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminQuiz' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [admin-content]
+      operationId: adminDeleteQuiz
+      summary: Quiz verwijderen, met alle pogingen
       responses:
         '204': { description: Verwijderd. }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1489,6 +1653,113 @@ paths:
                       data:
                         type: array
                         items: { $ref: '#/components/schemas/AdminLessonProgress' }
+  /admin/quiz-attempts:
+    get:
+      tags: [admin-progress]
+      operationId: adminListQuizAttempts
+      summary: Quizpogingen van cursisten
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - in: query
+          name: user_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: lesson_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: course_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: passed
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/PageEnvelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AdminQuizAttempt' }
+  /admin/quiz-attempts/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    delete:
+      tags: [admin-progress]
+      operationId: adminDeleteQuizAttempt
+      summary: Een poging wissen, zodat de cursist een extra kans krijgt
+      description: Alleen `admin` en `support`. Een les die al voltooid is, blijft voltooid.
+      responses:
+        '204': { description: Verwijderd. }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---- certificaten
+  /admin/certificates:
+    get:
+      tags: [admin-progress]
+      operationId: adminListCertificates
+      summary: Uitgereikte certificaten
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Q'
+        - in: query
+          name: user_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: target_type
+          schema: { $ref: '#/components/schemas/EnrollmentTargetType' }
+        - in: query
+          name: target_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: revoked
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/PageEnvelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AdminCertificate' }
+  /admin/certificates/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [admin-progress]
+      operationId: adminUpdateCertificate
+      summary: Certificaat intrekken of terug geldig maken
+      description: Alleen `admin`. Een ingetrokken certificaat toont bij verificatie `status revoked` en heeft geen pdf meer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revoked]
+              properties:
+                revoked: { type: boolean }
+      responses:
+        '200':
+          description: Bijgewerkt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCertificate' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
 
 components:
   securitySchemes:
@@ -1511,6 +1782,12 @@ components:
       name: lesson_id
       required: true
       schema: { type: string, format: uuid }
+    CertificateCode:
+      in: path
+      name: code
+      required: true
+      description: Verificatiecode, hoofdletters of kleine letters.
+      schema: { type: string, example: 7K3M-9QX2-HD4P }
     Slug:
       in: path
       name: slug
@@ -1910,7 +2187,7 @@ components:
             - { $ref: '#/components/schemas/ToolCode' }
             - { type: 'null' }
           description: Gezet voor type tool; de frontend toont dan de ingebedde tool.
-        quiz_id: { type: [string, 'null'], format: uuid, description: Fase 2. }
+        quiz_id: { type: [string, 'null'], format: uuid, description: 'Gezet voor type quiz als er een quiz ingesteld is; haal ze op met `GET /lessons/{id}/quiz`.' }
         prev_lesson_id: { type: [string, 'null'], format: uuid }
         next_lesson_id: { type: [string, 'null'], format: uuid }
         progress:
@@ -2325,12 +2602,26 @@ components:
             updated_at: { type: string, format: date-time }
     AdminStats:
       type: object
-      required: [active_users, active_enrollments, published_courses, completed_courses, recent_enrollments, draft_courses]
+      required:
+        - active_users
+        - active_enrollments
+        - published_courses
+        - completed_courses
+        - recent_enrollments
+        - draft_courses
+        - new_enrollments_30d
+        - active_learners_7d
+        - active_learners_30d
+        - average_course_progress
+        - certificates_issued
+        - programs
+        - courses
+        - quizzes
       properties:
         active_users: { type: integer, example: 132 }
         active_enrollments: { type: integer, example: 118 }
         published_courses: { type: integer, example: 6 }
-        completed_courses: { type: integer, example: 41 }
+        completed_courses: { type: integer, description: Aantal keer dat een cursist een cursus afwerkte., example: 41 }
         recent_enrollments:
           type: array
           maxItems: 10
@@ -2338,3 +2629,243 @@ components:
         draft_courses:
           type: array
           items: { $ref: '#/components/schemas/AdminCourse' }
+        new_enrollments_30d: { type: integer, description: Inschrijvingen gestart in de laatste 30 dagen., example: 23 }
+        active_learners_7d: { type: integer, description: Cursisten die de laatste 7 dagen een les of quiz deden., example: 48 }
+        active_learners_30d: { type: integer, example: 97 }
+        average_course_progress:
+          type: [integer, 'null']
+          description: Gemiddelde cursusvoortgang over alle gestarte cursussen; null als er nog niets gestart is.
+          example: 46
+        certificates_issued: { type: integer, description: Geldige certificaten (niet ingetrokken)., example: 37 }
+        programs:
+          type: array
+          description: Actieve inschrijvingen per leertraject (gepubliceerd of gearchiveerd), meeste eerst.
+          items:
+            type: object
+            required: [id, title, status, active_enrollments]
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string, example: Leertraject kapitaal opbouwen }
+              status: { $ref: '#/components/schemas/CourseStatus' }
+              active_enrollments: { type: integer, example: 64 }
+        courses:
+          type: array
+          description: Per cursus (gepubliceerd of gearchiveerd) hoeveel cursisten startten en afwerkten.
+          items:
+            type: object
+            required: [id, title, status, learners_started, learners_completed, completion_rate, average_progress]
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string, example: "ETF's van nul tot portefeuille" }
+              status: { $ref: '#/components/schemas/CourseStatus' }
+              learners_started: { type: integer, example: 80 }
+              learners_completed: { type: integer, example: 31 }
+              completion_rate: { type: [integer, 'null'], description: 'Afgewerkt / gestart, in procent. null als niemand startte.', example: 38 }
+              average_progress: { type: [integer, 'null'], example: 57 }
+        quizzes:
+          type: object
+          required: [attempts, pass_rate, average_score, items]
+          properties:
+            attempts: { type: integer, example: 210 }
+            pass_rate: { type: [integer, 'null'], description: 'Geslaagde pogingen / alle pogingen, in procent.', example: 74 }
+            average_score: { type: [integer, 'null'], example: 78 }
+            items:
+              type: array
+              description: Per quiz met minstens één poging, meeste pogingen eerst.
+              items:
+                type: object
+                required: [lesson_id, lesson_title, course_id, course_title, attempts, learners, learners_passed, average_score, pass_rate]
+                properties:
+                  lesson_id: { type: string, format: uuid }
+                  lesson_title: { type: string, example: Quiz ETF-basis }
+                  course_id: { type: string, format: uuid }
+                  course_title: { type: string, example: "ETF's van nul tot portefeuille" }
+                  attempts: { type: integer, example: 40 }
+                  learners: { type: integer, example: 31 }
+                  learners_passed: { type: integer, example: 27 }
+                  average_score: { type: integer, example: 81 }
+                  pass_rate: { type: integer, description: 'Geslaagde pogingen / alle pogingen, in procent.', example: 70 }
+
+    # ------------------------------------------------ quizzen
+    QuestionType:
+      type: string
+      enum: [single_choice, multiple_choice]
+      description: single_choice heeft precies één juist antwoord, multiple_choice één of meer.
+      example: single_choice
+    QuizQuestion:
+      type: object
+      required: [id, position, type, body, options]
+      properties:
+        id: { type: string, format: uuid }
+        position: { type: integer, example: 1 }
+        type: { $ref: '#/components/schemas/QuestionType' }
+        body: { type: string, example: 'Wat betekent een TER van 0,20%?' }
+        options:
+          type: array
+          items: { type: string }
+          example: ['Je betaalt jaarlijks 0,20% van je belegd bedrag aan kosten', 'Je betaalt eenmalig 0,20% instapkosten']
+    Quiz:
+      type: object
+      description: De quiz zoals de cursist ze ziet, zonder de juiste antwoorden.
+      required: [id, lesson_id, pass_percent, max_attempts, questions, attempts_used, attempts_left, best_score, passed]
+      properties:
+        id: { type: string, format: uuid }
+        lesson_id: { type: string, format: uuid }
+        pass_percent: { type: integer, minimum: 0, maximum: 100, example: 70 }
+        max_attempts: { type: [integer, 'null'], description: null is onbeperkt., example: 3 }
+        questions:
+          type: array
+          items: { $ref: '#/components/schemas/QuizQuestion' }
+        attempts_used: { type: integer, example: 1 }
+        attempts_left: { type: [integer, 'null'], description: null is onbeperkt., example: 2 }
+        best_score: { type: [integer, 'null'], description: Hoogste score tot nu toe; null zonder pogingen., example: 60 }
+        passed: { type: boolean, description: Minstens één poging geslaagd. }
+    QuizAttemptInput:
+      type: object
+      required: [answers]
+      properties:
+        answers:
+          type: array
+          description: Eén antwoord per vraag.
+          items:
+            type: object
+            required: [question_id, selected]
+            properties:
+              question_id: { type: string, format: uuid }
+              selected:
+                type: array
+                description: Indexen in `options`, vanaf 0.
+                minItems: 1
+                items: { type: integer, minimum: 0 }
+                example: [0]
+    QuizAttempt:
+      type: object
+      required: [id, lesson_id, score_percent, passed, correct_count, question_count, submitted_at, results]
+      properties:
+        id: { type: string, format: uuid }
+        lesson_id: { type: string, format: uuid }
+        score_percent: { type: integer, minimum: 0, maximum: 100, example: 80 }
+        passed: { type: boolean }
+        correct_count: { type: integer, example: 4 }
+        question_count: { type: integer, example: 5 }
+        submitted_at: { type: string, format: date-time }
+        results:
+          type: array
+          items:
+            type: object
+            required: [question_id, selected, correct, correct_options, explanation]
+            properties:
+              question_id: { type: string, format: uuid }
+              selected: { type: array, items: { type: integer } }
+              correct: { type: boolean }
+              correct_options:
+                type: [array, 'null']
+                items: { type: integer }
+                description: De juiste antwoorden; null als de quiz ze niet toont (`show_answers` false) of de vraag niet meer bestaat.
+              explanation: { type: [string, 'null'], description: Enkel als de quiz antwoorden toont. }
+        attempts_left: { type: [integer, 'null'], description: Enkel bij indienen. null is onbeperkt. }
+        course:
+          description: Enkel bij indienen. De cursusvoortgang na deze poging.
+          allOf:
+            - $ref: '#/components/schemas/CourseProgress'
+    AdminQuizQuestion:
+      allOf:
+        - $ref: '#/components/schemas/QuizQuestion'
+        - type: object
+          required: [correct_options, explanation]
+          properties:
+            correct_options:
+              type: array
+              items: { type: integer, minimum: 0 }
+              example: [0]
+            explanation: { type: [string, 'null'], example: De Total Expense Ratio is de jaarlijkse beheerkost. }
+    AdminQuiz:
+      type: object
+      required: [id, lesson_id, pass_percent, max_attempts, show_answers, questions, attempt_count, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        lesson_id: { type: string, format: uuid }
+        pass_percent: { type: integer, minimum: 0, maximum: 100, example: 70 }
+        max_attempts: { type: [integer, 'null'], minimum: 1, description: null is onbeperkt., example: 3 }
+        show_answers: { type: boolean, description: Na een poging de juiste antwoorden en uitleg tonen. }
+        questions:
+          type: array
+          items: { $ref: '#/components/schemas/AdminQuizQuestion' }
+        attempt_count: { type: integer, readOnly: true, example: 12 }
+        created_at: { type: string, format: date-time, readOnly: true }
+        updated_at: { type: string, format: date-time, readOnly: true }
+    AdminQuizInput:
+      type: object
+      required: [questions]
+      properties:
+        pass_percent: { type: integer, minimum: 0, maximum: 100, default: 70 }
+        max_attempts: { type: [integer, 'null'], minimum: 1, default: 3, description: null is onbeperkt. }
+        show_answers: { type: boolean, default: true }
+        questions:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [body, options, correct_options]
+            properties:
+              id: { type: string, format: uuid, description: Bestaande vraag behouden. }
+              type: { $ref: '#/components/schemas/QuestionType' }
+              body: { type: string, minLength: 1 }
+              options:
+                type: array
+                minItems: 2
+                items: { type: string, minLength: 1 }
+              correct_options:
+                type: array
+                minItems: 1
+                items: { type: integer, minimum: 0 }
+              explanation: { type: [string, 'null'] }
+    AdminQuizAttempt:
+      type: object
+      required: [id, user_id, user_name, lesson_id, lesson_title, course_id, course_title, score_percent, passed, correct_count, question_count, submitted_at]
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        user_name: { type: string, example: Lotte Peeters }
+        lesson_id: { type: string, format: uuid }
+        lesson_title: { type: string, example: Quiz ETF-basis }
+        course_id: { type: string, format: uuid }
+        course_title: { type: string, example: "ETF's van nul tot portefeuille" }
+        score_percent: { type: integer, example: 80 }
+        passed: { type: boolean }
+        correct_count: { type: integer, example: 4 }
+        question_count: { type: integer, example: 5 }
+        submitted_at: { type: string, format: date-time }
+
+    # ------------------------------------------------ certificaten
+    Certificate:
+      type: object
+      required: [id, code, target_type, target_id, title, recipient_name, issued_at, revoked_at, verify_url]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, example: 7K3M-9QX2-HD4P, description: Verificatiecode; ook voor de pdf. }
+        target_type: { $ref: '#/components/schemas/EnrollmentTargetType' }
+        target_id: { type: string, format: uuid }
+        title: { type: string, example: "ETF's van nul tot portefeuille", description: Titel op het moment van uitreiken. }
+        recipient_name: { type: string, example: Lotte Peeters }
+        issued_at: { type: string, format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+        verify_url: { type: string, format: uri, example: 'https://deltablueprint.nl/certificaat/7K3M-9QX2-HD4P' }
+    AdminCertificate:
+      allOf:
+        - $ref: '#/components/schemas/Certificate'
+        - type: object
+          required: [user_id]
+          properties:
+            user_id: { type: string, format: uuid }
+    CertificateVerification:
+      type: object
+      required: [code, status, recipient_name, title, target_type, issued_at, revoked_at]
+      properties:
+        code: { type: string, example: 7K3M-9QX2-HD4P }
+        status: { type: string, enum: [valid, revoked], example: valid }
+        recipient_name: { type: string, example: Lotte Peeters }
+        title: { type: string, example: "ETF's van nul tot portefeuille" }
+        target_type: { $ref: '#/components/schemas/EnrollmentTargetType' }
+        issued_at: { type: string, format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }

@@ -79,9 +79,12 @@ Grofweg per scherm uit de prototypes:
 | Cursist: dashboard | `GET /me/dashboard` |
 | Cursist: catalogus | `GET /catalog/programs`, `GET /catalog/courses` |
 | Cursist: cursus en lesspeler | `GET /catalog/courses/{slug}`, `GET /lessons/{id}`, `PUT /lessons/{id}/progress` |
+| Cursist: quiz | `GET /lessons/{id}/quiz`, `GET/POST /lessons/{id}/quiz/attempts` |
+| Cursist: certificaten | `GET /me/certificates`; publiek `GET /certificates/{code}` en `/certificates/{code}/pdf` |
 | Cursist: rentes-op-rentes | `GET/POST /me/saved-calculations` |
 | Cursist: mijn profiel | `GET/PATCH /me`, `GET/PUT /me/profile`, `GET/POST /me/consents`, `GET /me/subscription` |
 | Beheer: overzicht | `GET /admin/stats` |
+| Beheer: quizzen en certificaten | `/admin/lessons/{id}/quiz`, `/admin/quiz-attempts`, `/admin/certificates` |
 | Beheer: lijsten en formulieren | `/admin/users`, `/admin/courses`, `/admin/modules`, `/admin/lessons`, `/admin/assets`, `/admin/programs`, `/admin/products`, `/admin/enrollments`, `/admin/course-progress`, `/admin/lesson-progress` |
 
 ### 4. Het contract wijzigen
@@ -150,7 +153,7 @@ Daarna kan die admin anderen aanmaken of rollen geven via `/admin/users`.
 - `src/routes/not-implemented.ts` registreert elk pad uit het contract dat nog geen route heeft, met `501 Nog niet geïmplementeerd`. Een test controleert dat elk pad uit het contract bestaat.
 - Een endpoint bouwen = een route toevoegen in `src/routes/`; de 501 verdwijnt dan vanzelf.
 
-Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`, `/me/profile`, `/me/consents`, `/me/enrollments`, `/admin/users`, `/admin/roles`, `/admin/investor-profiles`, het contentbeheer (`/admin/courses`, `/admin/modules`, `/admin/lessons`, `/admin/assets`), `/admin/enrollments`, de cursuscatalogus (`/catalog/courses`), `GET /lessons/{id}`, `PUT /lessons/{id}/progress`, `/me/dashboard`, `/admin/course-progress`, `/admin/lesson-progress`, de leertrajecten (`/admin/programs`, `/catalog/programs`) werken; de rest geeft 501. Stripe staat geparkeerd tot de vennootschap opgericht is: toegang geven gaat voorlopig manueel via `/admin/enrollments`.
+Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`, `/me/profile`, `/me/consents`, `/me/enrollments`, `/admin/users`, `/admin/roles`, `/admin/investor-profiles`, het contentbeheer (`/admin/courses`, `/admin/modules`, `/admin/lessons`, `/admin/assets`), `/admin/enrollments`, de cursuscatalogus (`/catalog/courses`), `GET /lessons/{id}`, `PUT /lessons/{id}/progress`, `/me/dashboard`, `/admin/course-progress`, `/admin/lesson-progress`, de leertrajecten (`/admin/programs`, `/catalog/programs`), de quizzen, de certificaten en `/admin/stats` werken; de rest geeft 501. Stripe staat geparkeerd tot de vennootschap opgericht is: toegang geven gaat voorlopig manueel via `/admin/enrollments`.
 
 ### Cursussen, lessen en toegang
 
@@ -172,6 +175,24 @@ Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`
 - **Lessen in volgorde**, per cursus met `is_sequential` (standaard vrij): een les opent pas als alle lessen ervoor voltooid zijn. Inkijklessen en lessen die al gestart zijn, blijven open. Ook dit geeft 403 en `locked`. De regels staan samen in `src/lib/sequence.ts`.
 - **Voortgang** van een traject: het gemiddelde van de verplichte cursussen, naar beneden afgerond; `null` zolang er niets gestart is. Een cursus die terug naar concept gaat, valt uit de cursistenweergave en telt niet mee.
 - **Dashboard:** `active_program` is het traject waarin de cursist ingeschreven is; bij meerdere het traject dat nog niet af is en waarin het laatst iets gebeurde.
+
+### Quizzen
+
+- Een les van het type `quiz` krijgt haar vragen via `PUT /admin/lessons/{id}/quiz` (rollen `admin` en `instructor`): slaagscore `pass_percent` (standaard 70), `max_attempts` (standaard 3, `null` is onbeperkt), `show_answers` (na een poging de juiste antwoorden en uitleg tonen, standaard aan) en de vragen in volgorde. Een vraag is `single_choice` (precies één juist antwoord) of `multiple_choice`; `correct_options` zijn indexen in `options`, vanaf 0. Stuur het `id` van een vraag mee om ze te behouden; weggelaten vragen verdwijnen.
+- De cursist haalt de vragen op met `GET /lessons/{id}/quiz` (zonder juiste antwoorden) en dient in met `POST /lessons/{id}/quiz/attempts`. Elke vraag moet beantwoord zijn. Score = juiste vragen / alle vragen, naar beneden afgerond; een meerkeuzevraag is enkel juist met precies de juiste antwoorden. Na `max_attempts` pogingen: 409.
+- **Slagen voltooit de les.** Daarna volgen de cursusvoortgang, de lesvolgorde van een sequentiële cursus, de cursusvolgorde in een traject en het certificaat vanzelf. Een quizles met vragen kan niet met "Markeer als voltooid" afgevinkt worden zonder geslaagde poging (409); staff mag dat wel.
+- Pogingen bekijken: `/admin/quiz-attempts` (ook `support`). Een poging wissen (`admin`, `support`) geeft de cursist een extra kans. Tabellen `quizzes`, `questions` en `quiz_attempts` (migratie `0005`); een poging bewaart wat gekozen werd en of het juist was, ook als de vragen later wijzigen.
+
+### Certificaten
+
+- Zodra een cursus voor een cursist op 100% komt, krijgt die een certificaat voor de cursus, en voor elk leertraject (met een actieve inschrijving) waarvan alle verplichte cursussen dan af zijn. Titel en naam worden bij het uitreiken vastgelegd. Een certificaat blijft, ook als de cursus later onder 100% zakt.
+- `GET /me/certificates` haalt ook in wat nog niet uitgereikt was (cursussen die al af waren voor deze functie bestond, of een traject waarin iemand pas ingeschreven werd toen alles al af was).
+- Elk certificaat heeft een code als `7K3M-9QX2-HD4P`. Publiek, zonder login: `GET /certificates/{code}` (voor een verificatiepagina) en `GET /certificates/{code}/pdf` (A4 liggend, gemaakt met `pdf-lib`). `verify_url` wijst naar `CERTIFICATE_VERIFY_URL/{code}` in de frontend.
+- Beheer: `/admin/certificates` (lijst; `admin`, `instructor`, `support`) en `PATCH /admin/certificates/{id}` met `revoked` (alleen `admin`). Een ingetrokken certificaat toont `status: revoked` en heeft geen pdf.
+
+### Beheeroverzicht
+
+`GET /admin/stats` (rollen `admin`, `instructor`, `support`) geeft de tegels uit het prototype (actieve gebruikers en inschrijvingen, gepubliceerde cursussen, gemiddelde cursusvoortgang), recente inschrijvingen, conceptcursussen, inschrijvingen per leertraject, per cursus gestart/afgewerkt, quizresultaten per quiz, nieuwe inschrijvingen en actieve cursisten (les bijgewerkt of quiz gedaan in de laatste 7 en 30 dagen) en het aantal geldige certificaten.
 
 ### Voortgang
 
@@ -226,6 +247,7 @@ Platforms als Railway, Render, Fly.io of een VPS met Coolify bouwen rechtstreeks
 | `CORS_ORIGINS` | nee | Komma-gescheiden frontends; standaard localhost en deltablueprint.nl |
 | `PASSWORD_RESET_URL` | nee | Frontendpagina voor reset- en uitnodigingslinks; standaard `https://deltablueprint.nl/wachtwoord-instellen` |
 | `MAIL_FROM` | nee | Afzender van mails |
+| `CERTIFICATE_VERIFY_URL` | nee | Verificatiepagina voor certificaten in de frontend; standaard `https://deltablueprint.nl/certificaat` |
 | `PORT` | nee | Standaard 3000 |
 | `LOG_LEVEL` | nee | Standaard `info` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | later | Voor betalingen |

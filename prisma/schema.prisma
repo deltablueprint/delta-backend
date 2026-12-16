@@ -1,5 +1,6 @@
 // MVP-tabellen uit het datamodel "Datamodel Delta Blueprint leerplatform".
-// Fase 2 en 3 (quizzes, collections, subscriptions, tools, ...) komen er later bij.
+// Uit fase 2 zitten quizzes, questions, quiz_attempts en certificates er al in;
+// de rest (collections, subscriptions, tools, ...) komt later.
 // Tabel- en kolomnamen zijn snake_case, zoals in het datamodel en in openapi.yaml.
 
 generator client {
@@ -113,6 +114,11 @@ enum LessonProgressStatus {
   completed
 }
 
+enum QuestionType {
+  single_choice
+  multiple_choice
+}
+
 // ---------------------------------------------------------------- 1. gebruikers en profielen
 
 model User {
@@ -135,6 +141,8 @@ model User {
   course_progress CourseProgress[]
   refresh_tokens  RefreshToken[]
   password_tokens PasswordToken[]
+  quiz_attempts   QuizAttempt[]
+  certificates    Certificate[]
 
   @@map("users")
 }
@@ -285,6 +293,7 @@ model Lesson {
   asset            Asset?             @relation(fields: [asset_id], references: [id])
   progress         LessonProgress[]
   attachments      LessonAttachment[]
+  quiz             Quiz?
 
   @@index([module_id, position])
   @@map("lessons")
@@ -451,4 +460,86 @@ model CourseProgress {
 
   @@unique([user_id, course_id])
   @@map("course_progress")
+}
+
+// ---------------------------------------------------------------- 5. quizzen (fase 2)
+
+// De quiz van een les van het type quiz. Slagen voltooit de les.
+model Quiz {
+  id           String        @id @default(uuid()) @db.Uuid
+  lesson_id    String        @unique @db.Uuid
+  pass_percent Int           @default(70)
+  // null is onbeperkt.
+  max_attempts Int?          @default(3)
+  // Na een poging de juiste antwoorden en de uitleg tonen.
+  show_answers Boolean       @default(true)
+  created_at   DateTime      @default(now())
+  updated_at   DateTime      @updatedAt
+  lesson       Lesson        @relation(fields: [lesson_id], references: [id], onDelete: Cascade)
+  questions    Question[]
+  attempts     QuizAttempt[]
+
+  @@map("quizzes")
+}
+
+model Question {
+  id              String       @id @default(uuid()) @db.Uuid
+  quiz_id         String       @db.Uuid
+  position        Int
+  type            QuestionType @default(single_choice)
+  body            String
+  // De antwoordmogelijkheden als lijst teksten; correct_options zijn indexen daarin (vanaf 0).
+  options         Json
+  correct_options Int[]
+  explanation     String?
+  created_at      DateTime     @default(now())
+  updated_at      DateTime     @updatedAt
+  quiz            Quiz         @relation(fields: [quiz_id], references: [id], onDelete: Cascade)
+
+  @@index([quiz_id, position])
+  @@map("questions")
+}
+
+// Een ingediende poging. answers bewaart per vraag wat gekozen werd en of het juist was,
+// zodat de geschiedenis klopt ook als de vragen later wijzigen.
+model QuizAttempt {
+  id             String   @id @default(uuid()) @db.Uuid
+  quiz_id        String   @db.Uuid
+  user_id        String   @db.Uuid
+  answers        Json
+  correct_count  Int
+  question_count Int
+  score_percent  Int
+  passed         Boolean
+  created_at     DateTime @default(now())
+  quiz           Quiz     @relation(fields: [quiz_id], references: [id], onDelete: Cascade)
+  user           User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([quiz_id, user_id])
+  @@index([user_id])
+  @@index([created_at])
+  @@map("quiz_attempts")
+}
+
+// ---------------------------------------------------------------- 6. certificaten (fase 2)
+
+// Uitgereikt zodra een cursus of leertraject af is. Titel en naam worden bij het uitreiken
+// vastgelegd: een certificaat verandert niet meer als de cursus later hernoemd wordt.
+model Certificate {
+  id             String               @id @default(uuid()) @db.Uuid
+  user_id        String               @db.Uuid
+  target_type    EnrollmentTargetType
+  target_id      String               @db.Uuid
+  code           String               @unique
+  title          String
+  recipient_name String
+  issued_at      DateTime             @default(now())
+  revoked_at     DateTime?
+  created_at     DateTime             @default(now())
+  updated_at     DateTime             @updatedAt
+  user           User                 @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, target_type, target_id])
+  @@index([target_type, target_id])
+  @@map("certificates")
 }
