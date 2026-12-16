@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { Prisma, ExperienceLevel } from '@prisma/client';
 import type { components } from '../generated/api.js';
 import { prisma } from '../db.js';
@@ -7,13 +7,14 @@ import { Access, optionalAuthenticate } from '../lib/access.js';
 import { playbackUrl } from '../lib/content.js';
 import { enumParam, uuidParam, uuidPathParams } from '../lib/listing.js';
 import { problem } from '../lib/problem.js';
-import { validationProblem, type FieldError } from '../lib/validation.js';
+import { validateBody, validationProblem, type FieldError } from '../lib/validation.js';
+import { recomputeCourseProgress, toCourseProgress, toLessonProgress, UserProgress } from '../lib/progress.js';
 
 type S = components['schemas'];
 
 const LEVELS: ExperienceLevel[] = ['beginner', 'intermediate', 'expert'];
 
-const outlineInclude = {
+export const outlineInclude = {
   modules: {
     orderBy: { position: 'asc' },
     include: {
@@ -25,7 +26,7 @@ const outlineInclude = {
   },
 } satisfies Prisma.CourseInclude;
 
-type OutlineCourse = Prisma.CourseGetPayload<{ include: typeof outlineInclude }>;
+export type OutlineCourse = Prisma.CourseGetPayload<{ include: typeof outlineInclude }>;
 
 /** Mag deze gebruiker de cursus in de catalogus zien? Gepubliceerd, of gearchiveerd met toegang. */
 function visible(course: { id: string; status: string }, access: Access) {
@@ -34,7 +35,7 @@ function visible(course: { id: string; status: string }, access: Access) {
   return access.staff; // concept: enkel als voorbeeld voor admin en instructor
 }
 
-function toCourseSummary(c: OutlineCourse, access: Access): S['CourseSummary'] {
+export function toCourseSummary(c: OutlineCourse, access: Access, progress: UserProgress): S['CourseSummary'] {
   return {
     id: c.id,
     slug: c.slug,
@@ -45,15 +46,15 @@ function toCourseSummary(c: OutlineCourse, access: Access): S['CourseSummary'] {
     estimated_minutes: c.estimated_minutes,
     lesson_count: c.modules.reduce((n, m) => n + m.lessons.length, 0),
     access: access.info(c.id),
-    percent_complete: null,
+    percent_complete: progress.percent(c.id),
   };
 }
 
-function toCourseDetail(c: OutlineCourse, access: Access): S['CourseDetail'] {
+function toCourseDetail(c: OutlineCourse, access: Access, progress: UserProgress): S['CourseDetail'] {
   return {
-    ...toCourseSummary(c, access),
+    ...toCourseSummary(c, access, progress),
     description: c.description ?? '',
-    last_lesson_id: null,
+    last_lesson_id: progress.lastLessonId(c.id),
     modules: c.modules.map((m) => ({
       id: m.id,
       title: m.title,
@@ -67,7 +68,7 @@ function toCourseDetail(c: OutlineCourse, access: Access): S['CourseDetail'] {
         duration_minutes: l.duration_minutes,
         is_preview: l.is_preview,
         locked: access.lessonLocked(c.id, l, m.drip_days),
-        completed: false,
+        completed: progress.lessonCompleted(l.id),
       })),
     })),
   };
@@ -104,8 +105,11 @@ export const learningRoutes: FastifyPluginAsync = async (app) => {
         orderBy: [{ published_at: 'asc' }, { title: 'asc' }],
         include: outlineInclude,
       });
-      const access = await Access.forRequest(request);
-      return { data: courses.map((c) => toCourseSummary(c, access)) };
+      const [access, progress] = await Promise.all([
+        Access.forRequest(request),
+        UserProgress.load(request.currentUser?.id ?? null, courses.map((c) => c.id)),
+      ]);
+      return { data: courses.map((c) => toCourseSummary(c, access, progress)) };
     },
   );
 
@@ -113,10 +117,15 @@ export const learningRoutes: FastifyPluginAsync = async (app) => {
     const course = await prisma.course.findUnique({ where: { slug: request.params.slug }, include: outlineInclude });
     const access = await Access.forRequest(request);
     if (!course || !visible(course, access)) return problem(reply, 404, 'Cursus niet gevonden.');
-    return toCourseDetail(course, access);
+    const progress = await UserProgress.load(request.currentUser?.id ?? null, [course.id]);
+    return toCourseDetail(course, access, progress);
   });
 
-  app.get<{ Params: { lesson_id: string } }>('/lessons/:lesson_id', { preHandler: authenticate }, async (request, reply) => {
+  /**
+   * Zoekt een les die de gebruiker mag openen. Antwoordt zelf met 404 of 403 en geeft
+   * dan null terug.
+   */
+  async function openLesson(request: FastifyRequest<{ Params: { lesson_id: string } }>, reply: FastifyReply) {
     const lesson = await prisma.lesson.findUnique({
       where: { id: request.params.lesson_id },
       include: {
@@ -127,26 +136,40 @@ export const learningRoutes: FastifyPluginAsync = async (app) => {
     });
     const access = await Access.forRequest(request);
     const course = lesson?.module.course;
-    if (!lesson || !course || !visible(course, access)) return problem(reply, 404, 'Les niet gevonden.');
+    if (!lesson || !course || !visible(course, access)) {
+      problem(reply, 404, 'Les niet gevonden.');
+      return null;
+    }
     if (access.lessonLocked(course.id, lesson, lesson.module.drip_days)) {
       const availableAt = access.hasCourse(course.id) ? access.moduleAvailableAt(course.id, lesson.module.drip_days) : null;
-      return problem(reply, 403, 'Geen toegang tot deze les.', {
+      problem(reply, 403, 'Geen toegang tot deze les.', {
         detail: availableAt
           ? `Deze module wordt beschikbaar op ${availableAt.toISOString()}.`
           : 'Deze les zit niet in je abonnement of inschrijving.',
       });
+      return null;
     }
+    return { lesson, course };
+  }
+
+  app.get<{ Params: { lesson_id: string } }>('/lessons/:lesson_id', { preHandler: authenticate }, async (request, reply) => {
+    const found = await openLesson(request, reply);
+    if (!found) return reply;
+    const { lesson, course } = found;
 
     const order = course.modules.flatMap((m) => m.lessons.map((l) => l.id));
     const i = order.indexOf(lesson.id);
-    const video =
-      lesson.type === 'video' && lesson.asset && playbackUrl(lesson.asset)
-        ? {
-            playback_url: playbackUrl(lesson.asset)!,
-            duration_seconds: lesson.asset.duration_seconds ?? lesson.duration_minutes * 60,
-            transcript: lesson.asset.transcript,
-          }
-        : null;
+    const url = lesson.type === 'video' && lesson.asset ? playbackUrl(lesson.asset) : null;
+    const video = url
+      ? {
+          playback_url: url,
+          duration_seconds: lesson.asset!.duration_seconds ?? lesson.duration_minutes * 60,
+          transcript: lesson.asset!.transcript,
+        }
+      : null;
+    const progress = await prisma.lessonProgress.findUnique({
+      where: { user_id_lesson_id: { user_id: request.currentUser.id, lesson_id: lesson.id } },
+    });
 
     const result: S['Lesson'] = {
       id: lesson.id,
@@ -166,8 +189,46 @@ export const learningRoutes: FastifyPluginAsync = async (app) => {
       quiz_id: null,
       prev_lesson_id: i > 0 ? order[i - 1]! : null,
       next_lesson_id: i >= 0 && i < order.length - 1 ? order[i + 1]! : null,
-      progress: null,
+      progress: progress ? toLessonProgress(progress) : null,
     };
     return result;
   });
+
+  /**
+   * Voortgang van een les. Zonder `status` (periodiek tijdens een video) wordt enkel de positie
+   * bijgewerkt en blijft een voltooide les voltooid. `status: completed` markeert als voltooid;
+   * `status: started` op een voltooide les zet het vinkje weer af. percent_watched onthoudt het
+   * hoogste percentage. Daarna wordt de cursusvoortgang meteen herberekend.
+   */
+  app.put<{ Params: { lesson_id: string }; Body: S['LessonProgressUpdate'] }>(
+    '/lessons/:lesson_id/progress',
+    { preHandler: [authenticate, validateBody('updateLessonProgress')] },
+    async (request, reply) => {
+      const found = await openLesson(request, reply);
+      if (!found) return reply;
+      const { lesson, course } = found;
+      const userId = request.currentUser.id;
+      const b = request.body;
+
+      const result = await prisma.$transaction(async (tx) => {
+        const key = { user_id_lesson_id: { user_id: userId, lesson_id: lesson.id } };
+        const existing = await tx.lessonProgress.findUnique({ where: key });
+        const status = b.status ?? existing?.status ?? 'started';
+        const data = {
+          status,
+          completed_at: status === 'completed' ? (existing?.completed_at ?? new Date()) : null,
+          percent_watched: Math.max(existing?.percent_watched ?? 0, b.percent_watched ?? 0),
+          last_position_seconds: b.last_position_seconds ?? existing?.last_position_seconds ?? 0,
+        };
+        const lp = await tx.lessonProgress.upsert({
+          where: key,
+          create: { user_id: userId, lesson_id: lesson.id, ...data },
+          update: data,
+        });
+        const cp = await recomputeCourseProgress(tx, userId, course.id, lesson.id);
+        return { lesson: toLessonProgress(lp), course: toCourseProgress(cp) };
+      });
+      return result;
+    },
+  );
 };

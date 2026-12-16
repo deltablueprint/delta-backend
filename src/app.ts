@@ -14,6 +14,8 @@ import { adminUserRoutes } from './routes/admin-users.js';
 import { adminContentRoutes } from './routes/admin-content.js';
 import { adminEnrollmentRoutes, myEnrollmentRoutes } from './routes/enrollments.js';
 import { learningRoutes } from './routes/learning.js';
+import { adminProgressRoutes } from './routes/admin-progress.js';
+import { dashboardRoutes } from './routes/dashboard.js';
 import { authPlugin } from './lib/auth.js';
 import { LogMailer, type Mailer } from './lib/mailer.js';
 import { problem } from './lib/problem.js';
@@ -54,6 +56,8 @@ export async function buildApp(opts: { logger?: boolean; mailer?: Mailer } = {})
       await v1.register(adminEnrollmentRoutes);
       await v1.register(myEnrollmentRoutes);
       await v1.register(learningRoutes);
+      await v1.register(adminProgressRoutes);
+      await v1.register(dashboardRoutes);
       // Altijd als laatste: vult de rest van het contract met 501.
       await v1.register(notImplementedRoutes);
     },

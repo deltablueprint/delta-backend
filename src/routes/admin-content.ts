@@ -24,6 +24,7 @@ import {
 } from '../lib/content.js';
 import { enumParam, pageMeta, parsePaging, uuidParam, uuidPathParams, type PageQuery } from '../lib/listing.js';
 import { problem } from '../lib/problem.js';
+import { recomputeCourseProgressForAll } from '../lib/progress.js';
 import { blankFields, validateBody, validationProblem, type FieldError } from '../lib/validation.js';
 
 type S = components['schemas'];
@@ -32,6 +33,12 @@ const COURSE_STATUSES: CourseStatus[] = ['draft', 'published', 'archived'];
 const LEVELS: ExperienceLevel[] = ['beginner', 'intermediate', 'expert'];
 const LESSON_TYPES: LessonType[] = ['video', 'text', 'quiz', 'exercise', 'tool', 'live'];
 const ASSET_TYPES: AssetType[] = ['video', 'pdf', 'image', 'spreadsheet'];
+
+/** Na elke wijziging aan de lessen van een cursus: duur en voortgang van de cursisten bijwerken. */
+async function lessonsChanged(tx: Prisma.TransactionClient, courseId: string) {
+  await refreshCourseMinutes(tx, courseId);
+  await recomputeCourseProgressForAll(tx, courseId);
+}
 
 const isUniqueViolation = (err: unknown) => err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
 
@@ -331,8 +338,8 @@ export const adminContentRoutes: FastifyPluginAsync = async (app) => {
         }
         if (moved) {
           await renumberModules(tx, existing.course_id);
-          await refreshCourseMinutes(tx, existing.course_id);
-          await refreshCourseMinutes(tx, courseId);
+          await lessonsChanged(tx, existing.course_id);
+          await lessonsChanged(tx, courseId);
         }
         return tx.module.findUniqueOrThrow({ where: { id: existing.id }, include: adminModuleInclude });
       });
@@ -346,7 +353,7 @@ export const adminContentRoutes: FastifyPluginAsync = async (app) => {
     await prisma.$transaction(async (tx) => {
       await tx.module.delete({ where: { id: existing.id } });
       await renumberModules(tx, existing.course_id);
-      await refreshCourseMinutes(tx, existing.course_id);
+      await lessonsChanged(tx, existing.course_id);
     });
     return reply.code(204).send();
   });
@@ -407,7 +414,7 @@ export const adminContentRoutes: FastifyPluginAsync = async (app) => {
         },
       });
       await renumberLessons(tx, parent!.id, placeInOrder(siblings, created.id, b.position));
-      await refreshCourseMinutes(tx, parent!.course_id);
+      await lessonsChanged(tx, parent!.course_id);
       return tx.lesson.findUniqueOrThrow({ where: { id: created.id }, include: adminLessonInclude });
     });
     return reply.code(201).send(toAdminLesson(lesson));
@@ -468,8 +475,8 @@ export const adminContentRoutes: FastifyPluginAsync = async (app) => {
         }
         if (moved) await renumberLessons(tx, existing.module_id);
         if (moved || b.duration_minutes !== undefined) {
-          await refreshCourseMinutes(tx, target!.course_id);
-          if (target!.course_id !== existing.module.course_id) await refreshCourseMinutes(tx, existing.module.course_id);
+          await lessonsChanged(tx, target!.course_id);
+          if (target!.course_id !== existing.module.course_id) await lessonsChanged(tx, existing.module.course_id);
         }
         return tx.lesson.findUniqueOrThrow({ where: { id: existing.id }, include: adminLessonInclude });
       });
@@ -483,7 +490,7 @@ export const adminContentRoutes: FastifyPluginAsync = async (app) => {
     await prisma.$transaction(async (tx) => {
       await tx.lesson.delete({ where: { id: existing.id } });
       await renumberLessons(tx, existing.module_id);
-      await refreshCourseMinutes(tx, existing.module.course_id);
+      await lessonsChanged(tx, existing.module.course_id);
     });
     return reply.code(204).send();
   });
