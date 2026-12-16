@@ -25,6 +25,11 @@ enum RoleName {
   support
 }
 
+enum PasswordTokenPurpose {
+  reset
+  invite
+}
+
 enum ExperienceLevel {
   beginner
   intermediate
@@ -129,6 +134,7 @@ model User {
   lesson_progress LessonProgress[]
   course_progress CourseProgress[]
   refresh_tokens  RefreshToken[]
+  password_tokens PasswordToken[]
 
   @@map("users")
 }
@@ -162,6 +168,21 @@ model RefreshToken {
   user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@map("refresh_tokens")
+}
+
+// Eenmalige token uit een wachtwoordreset- of uitnodigingsmail. Alleen de hash wordt bewaard.
+model PasswordToken {
+  id         String               @id @default(uuid()) @db.Uuid
+  user_id    String               @db.Uuid
+  token_hash String               @unique
+  purpose    PasswordTokenPurpose
+  expires_at DateTime
+  used_at    DateTime?
+  created_at DateTime             @default(now())
+  user       User                 @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("password_tokens")
 }
 
 model InvestorProfile {

@@ -125,13 +125,44 @@ npm run dev                 # http://localhost:3000/v1/health en /docs
 
 `npm run check` draait contractvalidatie, typecheck en tests, zoals CI.
 
+De tests gebruiken een echte PostgreSQL-database `delta_test` (wordt bij elke testrun leeggemaakt). Eenmalig aanmaken:
+
+```bash
+docker compose exec db createdb -U delta delta_test
+```
+
+Een andere database gebruiken kan met `TEST_DATABASE_URL`.
+
+### Eerste admin aanmaken
+
+Registreren via `/auth/register` geeft altijd de rol `learner`. Maak de eerste beheerder in de database aan en geef hem daarna een wachtwoord via "wachtwoord vergeten":
+
+```sql
+INSERT INTO user_roles (user_id, role_id)
+SELECT u.id, r.id FROM users u, roles r WHERE u.email = 'jij@deltablueprint.nl' AND r.name = 'admin';
+```
+
+Daarna kan die admin anderen aanmaken of rollen geven via `/admin/users`.
+
 ### Hoe de code het contract volgt
 
 - `src/generated/api.d.ts` wordt gegenereerd uit `openapi.yaml` (`npm run gen:types`). Routes gebruiken die types, zie `src/routes/catalog.ts`.
 - `src/routes/not-implemented.ts` registreert elk pad uit het contract dat nog geen route heeft, met `501 Nog niet geïmplementeerd`. Een test controleert dat elk pad uit het contract bestaat.
 - Een endpoint bouwen = een route toevoegen in `src/routes/`; de 501 verdwijnt dan vanzelf.
 
-Stand nu: `GET /health` en `GET /investor-profiles` werken, de rest geeft 501. Volgorde voor de MVP: auth en `/me`, catalogus, lessen en voortgang, beheer-CRUD, Stripe.
+Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`, `/me/profile`, `/me/consents`, `/admin/users`, `/admin/roles` en `/admin/investor-profiles` werken; de rest geeft 501. Volgende stappen: catalogus en cursusbeheer, dan lessen en voortgang, dan Stripe.
+
+### Inloggen en sessies
+
+- `POST /auth/login` en `/auth/register` geven een JWT-access token (15 minuten) en een refresh token (30 dagen). Elke refresh token is een sessie in de tabel `refresh_tokens`; alleen de sha256-hash staat in de database.
+- `POST /auth/refresh` roteert: de oude refresh token werkt daarna niet meer.
+- `POST /auth/logout` trekt alleen de sessie van die access token in (andere toestellen blijven ingelogd).
+- Rollen en status worden bij elke request uit de database gelezen: blokkeren of een rol afnemen werkt meteen. Blokkeren en een nieuw wachtwoord trekken ook alle sessies in.
+- Wachtwoorden: scrypt uit Node zelf, minstens 10 tekens (zoals het contract).
+- Wachtwoord vergeten en uitnodigingen van een admin gebruiken dezelfde link: `PASSWORD_RESET_URL?token=...`, die de frontend naar `POST /auth/password-reset/confirm` stuurt. Resetlinks zijn 1 uur geldig, uitnodigingen 7 dagen.
+- **Mail:** er is nog geen mailprovider. `LogMailer` schrijft de mails naar het log; vervang hem via `buildApp({ mailer })`.
+- **Toestemmingen:** de huidige versies en welke verplicht zijn staan in `src/lib/consents.ts` (nu `terms` en `privacy` verplicht, versie `v1`).
+- Request bodies worden gevalideerd met de schema's uit `openapi.yaml` zelf; de tests controleren elk antwoord tegen het contract.
 
 ---
 
@@ -163,6 +194,8 @@ Platforms als Railway, Render, Fly.io of een VPS met Coolify bouwen rechtstreeks
 | `DATABASE_URL` | ja | PostgreSQL-connection string |
 | `JWT_SECRET` | ja in productie | Lange willekeurige string |
 | `CORS_ORIGINS` | nee | Komma-gescheiden frontends; standaard localhost en deltablueprint.nl |
+| `PASSWORD_RESET_URL` | nee | Frontendpagina voor reset- en uitnodigingslinks; standaard `https://deltablueprint.nl/wachtwoord-instellen` |
+| `MAIL_FROM` | nee | Afzender van mails |
 | `PORT` | nee | Standaard 3000 |
 | `LOG_LEVEL` | nee | Standaard `info` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | later | Voor betalingen |
