@@ -76,6 +76,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inloggen of registreren met Google
+         * @description De frontend haalt met Google Identity Services een ID-token op (de `credential` uit de
+         *     Google-knop) en stuurt dat hierheen. De backend controleert het token bij Google
+         *     (handtekening, `aud` = onze client-ID, `iss`, `exp`) en eist `email_verified: true`.
+         *
+         *     - **Bestaand account** (zelfde Google-account, of zelfde e-mailadres): de Google-identiteit
+         *       wordt eraan gekoppeld en de gebruiker is ingelogd (`200`). Een bestaand wachtwoord blijft werken.
+         *     - **Nieuw e-mailadres:** zonder `accepted_terms_version` en `accepted_privacy_version` geeft dit
+         *       `422` met fouten op die twee velden. De frontend toont dan de voorwaarden en stuurt hetzelfde
+         *       token opnieuw mee, nu met de versies. Dan wordt het account aangemaakt (`201`) met de rol
+         *       `learner`; voor- en achternaam komen uit het Google-profiel. Zoals bij `/auth/register` moet
+         *       de gebruiker daarna nog de risicodisclaimer aanvaarden (`needs_consent` in `/me`).
+         */
+        post: operations["loginWithGoogle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/refresh": {
         parameters: {
             query?: never;
@@ -1126,6 +1156,26 @@ export interface components {
             /** Format: password */
             password: string;
         };
+        GoogleLoginRequest: {
+            /**
+             * @description De `credential` (JWT) uit Google Identity Services.
+             * @example eyJhbGciOiJSUzI1NiJ9.mock.google
+             */
+            id_token: string;
+            locale?: components["schemas"]["Locale"];
+            /**
+             * @description Alleen nodig als er nog geen account is.
+             * @example v2
+             */
+            accepted_terms_version?: string;
+            /**
+             * @description Alleen nodig als er nog geen account is.
+             * @example v3
+             */
+            accepted_privacy_version?: string;
+            /** @default false */
+            marketing_opt_in: boolean;
+        };
         AuthTokens: {
             /** @example eyJhbGciOiJIUzI1NiJ9.mock.token */
             access_token: string;
@@ -2090,6 +2140,41 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    loginWithGoogle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Bestaand account, ingelogd. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthTokens"];
+                };
+            };
+            /** @description Nieuw account aangemaakt en ingelogd. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthTokens"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationError"];
         };
     };
     refreshToken: {
