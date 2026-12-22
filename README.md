@@ -160,7 +160,7 @@ Daarna maakt die admin anderen aan of geeft hij rollen via `/admin/users`.
 - `src/routes/not-implemented.ts` registreert elk pad uit het contract dat nog geen route heeft, met `501 Nog niet geïmplementeerd`. Een test controleert dat elk pad uit het contract bestaat.
 - Een endpoint bouwen = een route toevoegen in `src/routes/`; de 501 verdwijnt dan vanzelf.
 
-Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`, `/me/profile`, `/me/consents`, `/me/enrollments`, `/admin/users`, `/admin/roles`, `/admin/investor-profiles`, het contentbeheer (`/admin/courses`, `/admin/modules`, `/admin/lessons`, `/admin/assets`), `/admin/enrollments`, de cursuscatalogus (`/catalog/courses`), `GET /lessons/{id}`, `PUT /lessons/{id}/progress`, `/me/dashboard`, `/admin/course-progress`, `/admin/lesson-progress`, de leertrajecten (`/admin/programs`, `/catalog/programs`), de quizzen, de certificaten en `/admin/stats` werken; de rest geeft 501. Stripe staat geparkeerd tot de vennootschap opgericht is: toegang geven gaat voorlopig manueel via `/admin/enrollments`.
+Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/consent-documents`, `/me`, `/me/profile`, `/me/consents`, `/me/enrollments`, `/admin/users`, `/admin/roles`, `/admin/investor-profiles`, het contentbeheer (`/admin/courses`, `/admin/modules`, `/admin/lessons`, `/admin/assets`, video-uploads naar Bunny Stream), `/admin/enrollments`, de cursuscatalogus (`/catalog/courses`), `GET /lessons/{id}`, `PUT /lessons/{id}/progress`, `/me/dashboard`, `/admin/course-progress`, `/admin/lesson-progress`, de leertrajecten (`/admin/programs`, `/catalog/programs`), de quizzen, de certificaten en `/admin/stats` werken; de rest geeft 501. Stripe staat geparkeerd tot de vennootschap opgericht is: toegang geven gaat voorlopig manueel via `/admin/enrollments`.
 
 ### Cursussen, lessen en toegang
 
@@ -168,9 +168,27 @@ Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`
 - **Volgorde:** stuur `position` mee bij aanmaken of wijzigen om een module of les op die plaats te zetten; de rest schuift op en blijft 1, 2, 3, ... zonder gaten. Zonder `position` komt een nieuwe module of les achteraan. Een les of module verplaatsen naar een andere module of cursus kan met `module_id` of `course_id`.
 - **Slug:** zonder `slug` maakt de backend er een uit de titel (`etfs-van-nul-tot-portefeuille`, bij een dubbele `-2`). `estimated_minutes` is altijd de som van de lesduren.
 - **Publiceren:** `PATCH /admin/courses/{id}` met `status: published`; kan pas als de cursus minstens één les heeft. `published_at` wordt dan gezet. Verwijderen kan niet zodra er inschrijvingen of voortgang aan hangen (409): archiveer dan (`archived`). Een gearchiveerde cursus verdwijnt uit de catalogus maar blijft open voor wie toegang had.
-- **Video:** een videoles wijst met `asset_id` naar een asset van het type `video`. De afspeel-URL is voorlopig `storage_url`, of voor Vimeo en Mux de standaard-URL uit `provider_id`; ondertekende URL's komen met de koppeling met de videoprovider. Bijlagen gaan via `attachment_asset_ids` (tabel `lesson_attachments`).
+- **Video:** een videoles wijst met `asset_id` naar een asset van het type `video`; zie [Video's](#videos-bunny-stream). Bijlagen gaan via `attachment_asset_ids` (tabel `lesson_attachments`).
 - **Toegang:** een cursist heeft toegang tot een cursus via een actieve inschrijving op die cursus of op een leertraject waar ze in zit (status `active` en geen verlopen `expires_at`). Inkijklessen (`is_preview`) zijn voor iedereen open. `drip_days` op een module houdt ze dicht tot zoveel dagen na de start van de inschrijving. `admin` en `instructor` zien alles, ook concepten.
 - Nieuwe tabellen naast het datamodel: `lesson_attachments` en `course_investor_profiles` (voor `attachment_asset_ids` en `investor_profile_ids` in het contract).
+
+### Video's (Bunny Stream)
+
+Lesvideo's staan bij [Bunny Stream](https://bunny.net/stream/) (EU-opslag mogelijk, betalen per gebruik). De code praat via één interface (`src/lib/video/provider.ts`), zodat een andere provider later enkel een nieuwe adapter is.
+
+- **Uploaden:** het beheer roept `POST /admin/assets/video-upload` aan met `name` (en eventueel `lesson_id`). De backend maakt de video aan bij Bunny en een asset met `processing_status: uploading`, en geeft een ondertekend tus-ticket terug. De browser uploadt het bestand daarmee **rechtstreeks** naar Bunny (geen grote bestanden via onze server); de API key verlaat de server nooit.
+- **Verwerking:** Bunny meldt via `POST /webhooks/bunny-stream` (ondertekend, HMAC-SHA256) wanneer de video verwerkt wordt, klaar is of mislukt. De backend zet dan `processing_status` en, zodra hij klaar is, `duration_seconds`.
+- **Afspelen:** `GET /lessons/{id}` geeft pas een `video` terug als de cursist de les mag openen (inschrijving, leertraject, drip, lesvolgorde, of inkijkles) en de video klaar is. De URL is een Bunny-embed-URL met token, standaard 2 uur geldig (`VIDEO_PLAYBACK_TTL`); `playback_type: embed` betekent: toon hem in een `<iframe>`. Oudere assets met `storage_url` of een Vimeo/Mux-id werken zoals voorheen (`file`, `embed`, `hls`).
+- **Bekijken in het beheer:** `GET /admin/assets/{id}/playback`. Een asset verwijderen ruimt de video ook bij Bunny op.
+- **Lokaal en in tests** is `VIDEO_PROVIDER=fake`: Bunny in het geheugen, zonder account. Uploads naar het tus-ticket werken dan niet echt; de webhook kun je nabootsen zoals in `test/video.test.ts`.
+
+**Bunny Stream instellen (eenmalig):**
+
+1. Maak bij bunny.net een Stream-bibliotheek aan, met opslag in Europa.
+2. Tab *Security*: zet *Embed view token authentication* aan, en zet bij *Allowed domains* `deltablueprint.nl` (en `localhost` voor ontwikkeling). Neem de *Token authentication key* over.
+3. Tab *API*: neem de *Library ID*, de *API key* en de *Read-only API key* over.
+4. Tab *Webhooks*: zet de URL op `https://api.deltablueprint.nl/v1/webhooks/bunny-stream`.
+5. Zet op de server `VIDEO_PROVIDER=bunny` en de vier `BUNNY_STREAM_*`-variabelen (zie `.env.example`). Ontbreekt er een, dan start de backend niet.
 
 ### Leertrajecten
 
@@ -276,4 +294,7 @@ Platforms als Railway, Render, Fly.io of een VPS met Coolify bouwen rechtstreeks
 | `GOOGLE_CLIENT_ID` | nee | Client-ID voor inloggen met Google, dezelfde als in de frontend; leeg = uit (`501`) |
 | `PORT` | nee | Standaard 3000 |
 | `LOG_LEVEL` | nee | Standaard `info` |
+| `VIDEO_PROVIDER` | voor video-uploads | `bunny`; leeg in productie = geen uploads (503) |
+| `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY`, `BUNNY_STREAM_TOKEN_KEY`, `BUNNY_STREAM_READONLY_API_KEY` | bij `VIDEO_PROVIDER=bunny` | Zie [Video's](#videos-bunny-stream) |
+| `VIDEO_PLAYBACK_TTL`, `VIDEO_UPLOAD_TTL` | nee | Geldigheid in seconden van afspeel-URL (standaard 7200) en upload-ticket (86400) |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | later | Voor betalingen |

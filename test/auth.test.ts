@@ -54,6 +54,22 @@ describe('POST /auth/register', () => {
   });
 });
 
+describe('GET /consent-documents', () => {
+  it('geeft zonder login de versies waarmee registreren lukt', async () => {
+    const { data } = expectContract(await app.inject({ method: 'GET', url: '/v1/consent-documents' }), 'listConsentDocuments', 200);
+    expect(data.map((d: { type: string; required: boolean }) => [d.type, d.required])).toEqual([
+      ['terms', true],
+      ['privacy', true],
+      ['risk_disclaimer', true],
+      ['marketing', false],
+    ]);
+
+    const version = (type: string) => data.find((d: { type: string }) => d.type === type).current_version;
+    const payload = { ...registration, accepted_terms_version: version('terms'), accepted_privacy_version: version('privacy') };
+    expectContract(await app.inject({ method: 'POST', url: '/v1/auth/register', payload }), 'register', 201);
+  });
+});
+
 describe('POST /auth/login', () => {
   it('logt in, ongeacht hoofdletters in het e-mailadres', async () => {
     const user = await createUser({ email: 'jan@example.com' });

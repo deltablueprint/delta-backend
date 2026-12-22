@@ -25,11 +25,15 @@ import { authPlugin } from './lib/auth.js';
 import { googleVerifier, type GoogleVerifier } from './lib/google.js';
 import { LogMailer, type Mailer } from './lib/mailer.js';
 import { problem } from './lib/problem.js';
+import { videoProviderFromConfig, type VideoProvider } from './lib/video/index.js';
+import { videoWebhookRoutes } from './routes/video-webhooks.js';
+import { adminVideoRoutes } from './routes/admin-videos.js';
 import rateLimit from '@fastify/rate-limit';
 
-export async function buildApp(opts: { logger?: boolean; mailer?: Mailer; googleVerifier?: GoogleVerifier; rateLimit?: boolean } = {}) {
+export async function buildApp(opts: { logger?: boolean; mailer?: Mailer; googleVerifier?: GoogleVerifier; rateLimit?: boolean; video?: VideoProvider | null } = {}) {
   const app = Fastify({ logger: opts.logger ?? { level: config.logLevel }, trustProxy: true });
   app.decorate('mailer', opts.mailer ?? new LogMailer(app.log));
+  app.decorate('video', opts.video !== undefined ? opts.video : videoProviderFromConfig());
   app.decorate('googleVerifier', opts.googleVerifier ?? (config.googleClientId ? googleVerifier(config.googleClientId) : null));
 
   // Alleen routes met config.rateLimit worden beperkt (login, registratie, reset, Google).
@@ -58,7 +62,15 @@ export async function buildApp(opts: { logger?: boolean; mailer?: Mailer; google
   await app.register(authPlugin);
 
   await app.register(helmet, { contentSecurityPolicy: false });
-  await app.register(cors, { origin: config.corsOrigins, credentials: true });
+  // Frontend en API staan op een ander domein (deltablueprint.nl en api.deltablueprint.nl, lokaal
+  // :5173 en :3000): zonder deze methods blokkeert de browser elke PUT, PATCH en DELETE. Retry-After
+  // (bij 429) en Content-Disposition (downloads) moet de frontend kunnen lezen.
+  await app.register(cors, {
+    origin: config.corsOrigins,
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    exposedHeaders: ['Retry-After', 'Content-Disposition'],
+  });
 
   // Documentatie: /docs (Swagger UI) en /openapi.yaml, rechtstreeks uit het contract.
   await app.register(swagger, { mode: 'static', specification: { path: contractPath, baseDir: '.' } });
@@ -74,6 +86,8 @@ export async function buildApp(opts: { logger?: boolean; mailer?: Mailer; google
       await v1.register(meRoutes);
       await v1.register(adminUserRoutes);
       await v1.register(adminContentRoutes);
+      await v1.register(adminVideoRoutes);
+      await v1.register(videoWebhookRoutes);
       await v1.register(adminEnrollmentRoutes);
       await v1.register(myEnrollmentRoutes);
       await v1.register(learningRoutes);

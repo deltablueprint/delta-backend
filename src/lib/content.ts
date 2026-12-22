@@ -175,22 +175,11 @@ export function toAsset(a: Prisma.AssetGetPayload<{ include: typeof assetInclude
     provider_id: a.provider_id,
     duration_seconds: a.duration_seconds,
     transcript: a.transcript,
+    processing_status: a.processing_status,
     used_in_lessons: a._count.lessons + a._count.attachments,
     created_at: a.created_at.toISOString(),
     updated_at: a.updated_at.toISOString(),
   };
-}
-
-/**
- * Afspeel-URL voor een video-asset. Zolang er geen videoprovider gekoppeld is, is dit de
- * opgeslagen URL, of de standaard-URL van de provider. Ondertekenen komt met de koppeling.
- */
-export function playbackUrl(a: { storage_url: string | null; provider: string | null; provider_id: string | null }): string | null {
-  if (a.storage_url) return a.storage_url;
-  if (!a.provider_id) return null;
-  if (a.provider === 'vimeo') return `https://player.vimeo.com/video/${encodeURIComponent(a.provider_id)}`;
-  if (a.provider === 'mux') return `https://stream.mux.com/${encodeURIComponent(a.provider_id)}.m3u8`;
-  return null;
 }
 
 export async function loadAdminCourse(id: string) {

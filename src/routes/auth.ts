@@ -4,7 +4,7 @@ import type { components } from '../generated/api.js';
 import { config } from '../config.js';
 import { prisma } from '../db.js';
 import { authenticate, consumeRefreshToken, issueTokens } from '../lib/auth.js';
-import { CONSENT_DOCUMENTS } from '../lib/consents.js';
+import { CONSENT_DOCUMENTS, CONSENT_TYPES } from '../lib/consents.js';
 import { passwordLink } from '../lib/mailer.js';
 import { hashPassword, newOpaqueToken, sha256, verifyPassword } from '../lib/passwords.js';
 import { problem } from '../lib/problem.js';
@@ -45,6 +45,14 @@ const isUniqueViolation = (err: unknown) => err instanceof Prisma.PrismaClientKn
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
   const sign = (claims: Parameters<typeof app.jwt.sign>[0]) => app.jwt.sign(claims);
+
+  // Publiek: de registratiepagina heeft de versies nodig voor er een account is.
+  app.get('/consent-documents', async (): Promise<{ data: S['ConsentDocument'][] }> => ({
+    data: CONSENT_TYPES.map((type) => {
+      const { version, required, url } = CONSENT_DOCUMENTS[type];
+      return { type, current_version: version, required, document_url: url };
+    }),
+  }));
 
   app.post<{ Body: S['RegisterRequest'] }>(
     '/auth/register',

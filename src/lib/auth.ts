@@ -23,6 +23,8 @@ declare module 'fastify' {
   }
   interface FastifyInstance {
     mailer: import('./mailer.js').Mailer;
+    /** De gekoppelde videoprovider, of null als er geen ingesteld is. */
+    video: import('./video/provider.js').VideoProvider | null;
     /** null als GOOGLE_CLIENT_ID niet gezet is. */
     googleVerifier: import('./google.js').GoogleVerifier | null;
   }

@@ -42,6 +42,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/webhooks/bunny-stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bunny Stream-webhook (enkel voor Bunny)
+         * @description Bunny Stream meldt hier de verwerkingsstatus van een geüploade video. De backend zet dan
+         *     `processing_status` van de asset (en de duur zodra de video klaar is). Niet aanroepen vanuit de frontend.
+         *
+         *     De body is ondertekend met HMAC-SHA256 en de read-only API key van de bibliotheek.
+         *     Meldingen voor onbekende video's worden genegeerd (204).
+         */
+        post: operations["handleBunnyStreamWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/register": {
         parameters: {
             query?: never;
@@ -173,6 +197,28 @@ export interface paths {
         put?: never;
         /** Nieuw wachtwoord instellen met de token uit de mail */
         post: operations["confirmPasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/consent-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Huidige versies van voorwaarden, privacy, risicodisclaimer en marketing
+         * @description Publiek, zodat de registratiepagina de juiste `accepted_terms_version` en
+         *     `accepted_privacy_version` kan meesturen zonder dat de frontend de versies
+         *     zelf moet bijhouden. Dezelfde versies als `current_version` in `GET /me/consents`.
+         */
+        get: operations["listConsentDocuments"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -917,6 +963,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/assets/video-upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Video uploaden naar de videoprovider
+         * @description Maakt een video aan bij de videoprovider (Bunny Stream) en een asset van type `video` met
+         *     `processing_status: uploading`. De frontend uploadt het bestand daarna **rechtstreeks** naar
+         *     de provider met het [tus-protocol](https://tus.io), bv. met `tus-js-client`:
+         *
+         *     ```js
+         *     new tus.Upload(file, {
+         *       endpoint: upload.endpoint,
+         *       headers: upload.headers,
+         *       metadata: { ...upload.metadata, filetype: file.type },
+         *       retryDelays: [0, 3000, 5000, 10000],
+         *     }).start();
+         *     ```
+         *
+         *     Daarna verwerkt de provider de video; via de webhook gaat `processing_status` naar
+         *     `processing` en dan `ready` (of `failed`). Volg dat met `GET /admin/assets/{id}`.
+         *     Met `lesson_id` wordt de video meteen de video van die les (die moet van type `video` zijn).
+         */
+        post: operations["adminCreateVideoUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/assets/{id}/playback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Video bekijken in het beheer
+         * @description Ondertekende afspeel-URL om een video-asset te bekijken, ook als hij nog in geen les zit. Geeft 409 zolang de video niet klaar is.
+         */
+        get: operations["adminGetAssetPlayback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/assets/upload-url": {
         parameters: {
             query?: never;
@@ -1310,6 +1413,21 @@ export interface components {
          * @enum {string}
          */
         ConsentType: "terms" | "privacy" | "marketing" | "risk_disclaimer";
+        ConsentDocument: {
+            type: components["schemas"]["ConsentType"];
+            /** @example v1 */
+            current_version: string;
+            /**
+             * @description true als de gebruiker deze versie moet aanvaarden om het platform te gebruiken.
+             * @example true
+             */
+            required: boolean;
+            /**
+             * Format: uri
+             * @example https://deltablueprint.nl/voorwaarden
+             */
+            document_url: string;
+        };
         /**
          * @example published
          * @enum {string}
@@ -1725,12 +1843,24 @@ export interface components {
             is_preview: boolean;
             /** @description Lestekst in Markdown (voor type text en exercise, of als toelichting). */
             body?: string | null;
+            /**
+             * @description null als de les geen video heeft, of als de video nog verwerkt wordt.
+             *     Toon `playback_url` volgens `playback_type`: `embed` in een `<iframe>` (Bunny Stream, Vimeo),
+             *     `hls` met een HLS-speler, `file` in een gewone `<video>`.
+             */
             video?: {
                 /**
                  * Format: uri
-                 * @description Ondertekende URL, kort geldig.
+                 * @description Ondertekende URL, kort geldig: vraag de les opnieuw op na `expires_at`.
+                 * @example https://player.mediadelivery.net/embed/100001/7f3c1a52-1d0e-4b7a-9b0e-2f7e5c1d9a10?token=9c1e...&expires=1797436800
                  */
                 playback_url: string;
+                playback_type: components["schemas"]["PlaybackType"];
+                /**
+                 * Format: date-time
+                 * @description null als de URL niet verloopt.
+                 */
+                expires_at: string | null;
                 /** @example 480 */
                 duration_seconds: number;
                 transcript?: string | null;
@@ -2138,9 +2268,67 @@ export interface components {
             /** @example 480 */
             duration_seconds: number | null;
             transcript?: string | null;
+            /** @description Enkel voor video's die via `POST /admin/assets/video-upload` geüpload zijn; null voor de rest. */
+            readonly processing_status: components["schemas"]["VideoProcessingStatus"] | null;
             /** @example 1 */
             readonly used_in_lessons?: number;
         } & components["schemas"]["Timestamps"];
+        /**
+         * @description uploading: wacht op het bestand; processing: de provider codeert; ready: afspeelbaar; failed: opnieuw uploaden.
+         * @example ready
+         * @enum {string}
+         */
+        VideoProcessingStatus: "uploading" | "processing" | "ready" | "failed";
+        /**
+         * @example embed
+         * @enum {string}
+         */
+        PlaybackType: "embed" | "hls" | "file";
+        VideoPlayback: {
+            /** Format: uri */
+            playback_url: string;
+            playback_type: components["schemas"]["PlaybackType"];
+            /** Format: date-time */
+            expires_at: string | null;
+        };
+        VideoUpload: {
+            asset: components["schemas"]["Asset"];
+            upload: {
+                /** @enum {string} */
+                protocol: "tus";
+                /**
+                 * Format: uri
+                 * @example https://video.bunnycdn.com/tusupload
+                 */
+                endpoint: string;
+                /**
+                 * @description Meesturen met elke tus-request.
+                 * @example {
+                 *       "AuthorizationSignature": "3f1b...",
+                 *       "AuthorizationExpire": "1797436800",
+                 *       "VideoId": "7f3c1a52-1d0e-4b7a-9b0e-2f7e5c1d9a10",
+                 *       "LibraryId": "100001"
+                 *     }
+                 */
+                headers: {
+                    [key: string]: string;
+                };
+                /**
+                 * @description tus-metadata; voeg zelf `filetype` (MIME-type van het bestand) toe.
+                 * @example {
+                 *       "title": "Wat is een ETF? (video)"
+                 *     }
+                 */
+                metadata: {
+                    [key: string]: string;
+                };
+                /**
+                 * Format: date-time
+                 * @description Tot wanneer de upload mag starten of hervatten.
+                 */
+                expires_at: string;
+            };
+        };
         AssetInput: {
             name?: string;
             type?: components["schemas"]["AssetType"];
@@ -2616,6 +2804,24 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Een externe dienst (bv. de videoprovider) gaf een fout. */
+        BadGateway: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Deze functie is niet ingesteld op deze server (bv. geen videoprovider). */
+        ServiceUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Te veel pogingen. Wacht het aantal seconden uit de header `Retry-After`. */
         TooManyRequests: {
             headers: {
@@ -2701,6 +2907,47 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["BadRequest"];
+        };
+    };
+    handleBunnyStreamWebhook: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-BunnyStream-Signature": string;
+                "X-BunnyStream-Signature-Version"?: "v1";
+                "X-BunnyStream-Signature-Algorithm"?: "hmac-sha256";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example 100001 */
+                    VideoLibraryId: number;
+                    /** @example 7f3c1a52-1d0e-4b7a-9b0e-2f7e5c1d9a10 */
+                    VideoGuid: string;
+                    /**
+                     * @description 3 of 4 = klaar, 5 of 8 = mislukt, 0-2 en 6-7 = bezig.
+                     * @example 3
+                     */
+                    Status: number;
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Verwerkt of genegeerd. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     register: {
@@ -2889,6 +3136,28 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listConsentDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ConsentDocument"][];
+                    };
+                };
+            };
         };
     };
     getMe: {
@@ -4331,6 +4600,62 @@ export interface operations {
                 };
             };
             422: components["responses"]["ValidationError"];
+        };
+    };
+    adminCreateVideoUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example Wat is een ETF? (video) */
+                    name: string;
+                    /** Format: uuid */
+                    lesson_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Asset aangemaakt; upload nu het bestand. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoUpload"];
+                };
+            };
+            422: components["responses"]["ValidationError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    adminGetAssetPlayback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoPlayback"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     adminCreateAssetUploadUrl: {
