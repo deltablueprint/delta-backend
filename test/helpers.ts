@@ -22,7 +22,7 @@ export async function resetDb() {
   await prisma.$executeRawUnsafe(
     'TRUNCATE users, roles, investor_profiles, refresh_tokens, password_tokens, consents, user_profiles, user_roles, ' +
       'courses, modules, lessons, assets, lesson_attachments, course_investor_profiles, learning_programs, program_items, ' +
-      'enrollments, lesson_progress, course_progress, audit_log CASCADE',
+      'enrollments, lesson_progress, course_progress, quizzes, questions, quiz_attempts, certificates, audit_log CASCADE',
   );
 }
 

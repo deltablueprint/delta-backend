@@ -27,6 +27,8 @@ export const config = {
   // Pagina in de frontend waar de link uit de reset- en uitnodigingsmail naartoe gaat;
   // de token komt erachter als ?token=...
   passwordResetUrl: env.PASSWORD_RESET_URL ?? 'https://deltablueprint.nl/wachtwoord-instellen',
+  // Publieke verificatiepagina in de frontend; de certificaatcode komt erachter als /CODE.
+  certificateVerifyUrl: env.CERTIFICATE_VERIFY_URL ?? 'https://deltablueprint.nl/certificaat',
   mailFrom: env.MAIL_FROM ?? 'Delta Blueprint <noreply@deltablueprint.nl>',
   video: {
     // bunny (Bunny Stream), fake (in het geheugen, voor lokaal) of leeg (geen uploads mogelijk).

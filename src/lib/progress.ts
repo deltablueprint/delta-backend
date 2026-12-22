@@ -1,6 +1,7 @@
 import type { CourseProgress, LessonProgress, Prisma } from '@prisma/client';
 import type { components } from '../generated/api.js';
 import { prisma } from '../db.js';
+import { issueCertificatesForCompletedCourse } from './certificates.js';
 
 type S = components['schemas'];
 type Tx = Prisma.TransactionClient;
@@ -17,7 +18,8 @@ export function percent(completed: number, total: number): number {
 /**
  * Herberekent course_progress van één cursist voor één cursus uit lesson_progress.
  * completed_at blijft het eerste moment waarop alles af was, en wordt leeg als dat niet meer zo is
- * (een les terug op "niet voltooid", of een nieuwe les bijgekomen).
+ * (een les terug op "niet voltooid", of een nieuwe les bijgekomen). Wordt de cursus net afgewerkt,
+ * dan volgen de certificaten (zie certificates.ts).
  */
 export async function recomputeCourseProgress(tx: Tx, userId: string, courseId: string, lastLessonId?: string) {
   const [total, completed, existing] = await Promise.all([
@@ -27,11 +29,14 @@ export async function recomputeCourseProgress(tx: Tx, userId: string, courseId: 
   ]);
   const pct = percent(completed, total);
   const completedAt = pct === 100 ? (existing?.completed_at ?? new Date()) : null;
-  return tx.courseProgress.upsert({
+  const row = await tx.courseProgress.upsert({
     where: { user_id_course_id: { user_id: userId, course_id: courseId } },
     create: { user_id: userId, course_id: courseId, percent_complete: pct, completed_at: completedAt, last_lesson_id: lastLessonId ?? null },
     update: { percent_complete: pct, completed_at: completedAt, ...(lastLessonId ? { last_lesson_id: lastLessonId } : {}) },
   });
+  // Net af: certificaat voor de cursus, en voor een leertraject dat daardoor af is.
+  if (pct === 100 && !existing?.completed_at) await issueCertificatesForCompletedCourse(tx, userId, courseId);
+  return row;
 }
 
 /**
