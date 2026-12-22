@@ -7,6 +7,8 @@ import { authenticate, requireRole } from '../lib/auth.js';
 import { passwordLink } from '../lib/mailer.js';
 import { newOpaqueToken } from '../lib/passwords.js';
 import { problem } from '../lib/problem.js';
+import { audit, auditChanges } from '../lib/audit.js';
+import { enumParam, pageMeta, parsePaging, uuidParam } from '../lib/listing.js';
 import { normalizeEmail, roleConnections, toAdminUser, toAdminUserDetail, userInclude, loadUser } from '../lib/users.js';
 import { blankFields, validateBody, validationProblem, type FieldError } from '../lib/validation.js';
 
@@ -117,6 +119,12 @@ export const adminUserRoutes: FastifyPluginAsync = async (app) => {
             include: userInclude,
           }),
         );
+        await audit(request, {
+          action: 'user.created',
+          target_type: 'user',
+          target_id: user.id,
+          changes: { roles: b.roles ?? ['learner'], send_invite: b.send_invite ?? true },
+        });
         if (b.send_invite ?? true) await sendInvite(app, user);
         return reply.code(201).send(toAdminUser(user));
       } catch (err) {
@@ -183,6 +191,8 @@ export const adminUserRoutes: FastifyPluginAsync = async (app) => {
         if (b.status === 'blocked') {
           await tx.refreshToken.updateMany({ where: { user_id: id, revoked_at: null }, data: { revoked_at: new Date() } });
         }
+        const changes = auditChanges({ ...b });
+        if (changes) await audit(request, { action: 'user.updated', target_type: 'user', target_id: id, changes }, tx);
       });
       return toAdminUserDetail((await loadUser(id))!);
     },
@@ -195,7 +205,41 @@ export const adminUserRoutes: FastifyPluginAsync = async (app) => {
     // Hard delete (GDPR): profiel, toestemmingen, inschrijvingen en voortgang gaan mee (cascade).
     const { count } = await prisma.user.deleteMany({ where: { id: request.params.id } });
     if (count === 0) return problem(reply, 404, 'Gebruiker niet gevonden.');
+    await audit(request, { action: 'user.deleted', target_type: 'user', target_id: request.params.id });
     return reply.code(204).send();
+  });
+
+  type AuditQuery = { page?: string; page_size?: string; actor_id?: string; target_type?: string; target_id?: string; action?: string };
+  app.get<{ Querystring: AuditQuery }>('/admin/audit-log', async (request, reply): Promise<unknown> => {
+    const q = request.query;
+    const errors: FieldError[] = [];
+    const { page, pageSize, skip } = parsePaging({ page: q.page, page_size: q.page_size }, ['created_at'], '-created_at', errors);
+    const actor_id = uuidParam(q.actor_id, 'actor_id', errors);
+    const target_id = uuidParam(q.target_id, 'target_id', errors);
+    const target_type = enumParam(q.target_type, ['user', 'investor_profile'] as const, 'target_type', errors);
+    if (errors.length) return validationProblem(reply, errors);
+    const where: Prisma.AuditLogWhereInput = { actor_id, target_id, target_type, action: q.action || undefined };
+    const [total, rows] = await prisma.$transaction([
+      prisma.auditLog.count({ where }),
+      prisma.auditLog.findMany({
+        where,
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+        skip,
+        take: pageSize,
+        include: { actor: { select: { id: true, email: true, first_name: true, last_name: true } } },
+      }),
+    ]);
+    const data: S['AuditLogEntry'][] = rows.map((r) => ({
+      id: r.id,
+      action: r.action,
+      actor: r.actor,
+      target_type: r.target_type as S['AuditTargetType'],
+      target_id: r.target_id,
+      changes: (r.changes as Record<string, unknown> | null) ?? null,
+      ip: r.ip,
+      created_at: r.created_at.toISOString(),
+    }));
+    return { data, meta: pageMeta(page, pageSize, total) };
   });
 
   app.get('/admin/roles', async (): Promise<{ data: S['Role'][] }> => {
@@ -218,6 +262,12 @@ export const adminUserRoutes: FastifyPluginAsync = async (app) => {
       const p = await prisma.investorProfile.create({
         data: { code: b.code!.trim(), name: b.name!.trim(), description: b.description!.trim() },
       });
+      await audit(request, {
+        action: 'investor_profile.created',
+        target_type: 'investor_profile',
+        target_id: p.id,
+        changes: { code: p.code, name: p.name },
+      });
       return reply.code(201).send({ id: p.id, code: p.code, name: p.name, description: p.description });
     },
   );
@@ -238,6 +288,12 @@ export const adminUserRoutes: FastifyPluginAsync = async (app) => {
       const p = await prisma.investorProfile.update({
         where: { id },
         data: { code: b.code?.trim(), name: b.name?.trim(), description: b.description?.trim() },
+      });
+      await audit(request, {
+        action: 'investor_profile.updated',
+        target_type: 'investor_profile',
+        target_id: id,
+        changes: auditChanges({ code: b.code, name: b.name, description: b.description }),
       });
       return { id: p.id, code: p.code, name: p.name, description: p.description };
     },

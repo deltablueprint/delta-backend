@@ -28,6 +28,8 @@ export const config = {
   // de token komt erachter als ?token=...
   passwordResetUrl: env.PASSWORD_RESET_URL ?? 'https://deltablueprint.nl/wachtwoord-instellen',
   mailFrom: env.MAIL_FROM ?? 'Delta Blueprint <noreply@deltablueprint.nl>',
+  // Beperkt pogingen op login, registratie, reset en Google-login per IP-adres.
+  rateLimitEnabled: (env.RATE_LIMIT_ENABLED ?? 'true') !== 'false',
   // Client-ID van de Google OAuth-client (niet geheim). Leeg: inloggen met Google staat uit.
   googleClientId: env.GOOGLE_CLIENT_ID?.trim() || null,
 };

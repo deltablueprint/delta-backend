@@ -55,7 +55,7 @@ describe('POST /auth/google: nieuw account', () => {
     const tokens = expectContract(await post(token, { ...versions, marketing_opt_in: true }), 'loginWithGoogle', 201);
     const me = expectContract(await app.inject({ method: 'GET', url: '/v1/me', headers: bearer(tokens.access_token) }), 'getMe', 200);
     // needs_consent: de risicodisclaimer volgt apart, zoals na /auth/register.
-    expect(me).toMatchObject({ email: 'lotte@gmail.com', first_name: 'Lotte', last_name: 'Peeters', roles: ['learner'], needs_consent: true });
+    expect(me).toMatchObject({ email: 'lotte@gmail.com', first_name: 'Lotte', last_name: 'Peeters', roles: ['learner'], needs_consent: true, login_methods: ['google'] });
 
     const user = await prisma.user.findUniqueOrThrow({ where: { id: me.id }, include: { consents: true } });
     expect(user).toMatchObject({ google_sub: 'google-123', password_hash: null });
@@ -83,13 +83,33 @@ describe('POST /auth/google: nieuw account', () => {
 });
 
 describe('POST /auth/google: bestaand account', () => {
-  it('koppelt op e-mailadres zonder voorwaarden te vragen; het wachtwoord blijft werken', async () => {
+  it('koppelt op bewezen e-mailadres zonder voorwaarden te vragen; het wachtwoord blijft werken', async () => {
     const user = await createUser({ email: 'lotte@gmail.com' });
+    await prisma.user.update({ where: { id: user.id }, data: { email_verified_at: new Date() } });
     expectContract(await post(googleToken()), 'loginWithGoogle', 200);
     const linked = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     expect(linked.google_sub).toBe('google-123');
     expect(linked.last_login_at).not.toBeNull();
     await login(app, 'lotte@gmail.com', PASSWORD);
+  });
+
+  it.each([
+    ['bij het koppelen', null],
+    ['ook als het account al gekoppeld was voor deze controle bestond', 'google-123'],
+  ])('laat bij een nooit bewezen e-mailadres het oude wachtwoord en de sessies vervallen: %s', async (_name, google_sub) => {
+    // Iemand registreerde met het adres van Lotte, zonder dat adres te bezitten.
+    const user = await createUser({ email: 'lotte@gmail.com' });
+    await prisma.user.update({ where: { id: user.id }, data: { google_sub } });
+    const intruder = await login(app, 'lotte@gmail.com');
+
+    const tokens = expectContract(await post(googleToken()), 'loginWithGoogle', 200);
+
+    const pw = await app.inject({ method: 'POST', url: '/v1/auth/login', payload: { email: 'lotte@gmail.com', password: PASSWORD } });
+    expect(pw.statusCode).toBe(401);
+    const refresh = (refresh_token: string) => app.inject({ method: 'POST', url: '/v1/auth/refresh', payload: { refresh_token } });
+    expect((await refresh(intruder.refresh_token)).statusCode).toBe(401);
+    // De eigenaar zelf blijft ingelogd.
+    expect((await refresh(tokens.refresh_token)).statusCode).toBe(200);
   });
 
   it('herkent het Google-account ook als het e-mailadres bij Google wijzigde', async () => {

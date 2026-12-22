@@ -116,18 +116,20 @@ enum LessonProgressStatus {
 // ---------------------------------------------------------------- 1. gebruikers en profielen
 
 model User {
-  id            String     @id @default(uuid()) @db.Uuid
-  email         String     @unique
-  password_hash String?
+  id                String     @id @default(uuid()) @db.Uuid
+  email             String     @unique
+  password_hash     String?
   // Google-account (claim `sub`), als de gebruiker met Google inlogt.
-  google_sub    String?    @unique
-  first_name    String
-  last_name     String
-  locale        String     @default("nl")
-  status        UserStatus @default(active)
-  last_login_at DateTime?
-  created_at    DateTime   @default(now())
-  updated_at    DateTime   @updatedAt
+  google_sub        String?    @unique
+  // Wanneer bewezen is dat de gebruiker het e-mailadres bezit (resetlink gebruikt of Google-login).
+  email_verified_at DateTime?
+  first_name        String
+  last_name         String
+  locale            String     @default("nl")
+  status            UserStatus @default(active)
+  last_login_at     DateTime?
+  created_at        DateTime   @default(now())
+  updated_at        DateTime   @updatedAt
 
   roles           UserRole[]
   profile         UserProfile?
@@ -137,6 +139,7 @@ model User {
   course_progress CourseProgress[]
   refresh_tokens  RefreshToken[]
   password_tokens PasswordToken[]
+  audit_actions   AuditLog[]
 
   @@map("users")
 }
@@ -453,4 +456,25 @@ model CourseProgress {
 
   @@unique([user_id, course_id])
   @@map("course_progress")
+}
+
+// ---------------------------------------------------------------- 5. logboek
+
+// Wie wat wijzigde in het beheer. Bewust zonder persoonsgegevens in `changes`:
+// bij naam of e-mail staat alleen welk veld wijzigde.
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actor_id    String?  @db.Uuid
+  action      String
+  target_type String
+  target_id   String   @db.Uuid
+  changes     Json?
+  ip          String?
+  created_at  DateTime @default(now())
+  actor       User?    @relation(fields: [actor_id], references: [id], onDelete: SetNull)
+
+  @@index([created_at])
+  @@index([target_type, target_id])
+  @@index([actor_id])
+  @@map("audit_log")
 }

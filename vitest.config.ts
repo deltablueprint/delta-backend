@@ -9,6 +9,8 @@ export default defineConfig({
       JWT_SECRET: 'test-secret',
       NODE_ENV: 'test',
       GOOGLE_CLIENT_ID: '',
+      // Uit voor de gewone tests (die loggen vaak in); de rate-limittest zet hem zelf aan.
+      RATE_LIMIT_ENABLED: 'false',
     },
     globalSetup: ['test/global-setup.ts'],
     // Eén database voor alle testbestanden: na elkaar draaien.
