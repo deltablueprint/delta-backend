@@ -190,6 +190,7 @@ Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`
 - Rollen en status worden bij elke request uit de database gelezen: blokkeren of een rol afnemen werkt meteen. Blokkeren en een nieuw wachtwoord trekken ook alle sessies in.
 - Wachtwoorden: scrypt uit Node zelf, minstens 10 tekens (zoals het contract).
 - Wachtwoord vergeten en uitnodigingen van een admin gebruiken dezelfde link: `PASSWORD_RESET_URL?token=...`, die de frontend naar `POST /auth/password-reset/confirm` stuurt. Resetlinks zijn 1 uur geldig, uitnodigingen 7 dagen.
+- **Inloggen met Google:** `POST /auth/google` controleert het ID-token met `google-auth-library` (`GOOGLE_CLIENT_ID`; er is geen client secret nodig) en bewaart het Google-ID in `users.google_sub`. Een bestaand account met hetzelfde e-mailadres wordt gekoppeld als Google het adres bevestigd heeft; het wachtwoord blijft werken. Een nieuw account vraagt eerst de versies van voorwaarden en privacy (`422`), en legt dan dezelfde toestemmingen vast als `/auth/register`.
 - **Mail:** er is nog geen mailprovider. `LogMailer` schrijft de mails naar het log; vervang hem via `buildApp({ mailer })`.
 - **Toestemmingen:** de huidige versies en welke verplicht zijn staan in `src/lib/consents.ts` (nu `terms`, `privacy` en `risk_disclaimer` verplicht, versie `v1`). De tekst van de risicodisclaimer staat in [`docs/juridisch/risicodisclaimer-v1.md`](docs/juridisch/risicodisclaimer-v1.md). Registreren legt voorwaarden en privacy vast; de frontend toont daarna de disclaimer zolang `needs_consent` true is, en stuurt de aanvaarding naar `POST /me/consents`. Elke aanvaarding wordt bewaard met versie en tijdstip.
 - Request bodies worden gevalideerd met de schema's uit `openapi.yaml` zelf; de tests controleren elk antwoord tegen het contract.
@@ -226,6 +227,7 @@ Platforms als Railway, Render, Fly.io of een VPS met Coolify bouwen rechtstreeks
 | `CORS_ORIGINS` | nee | Komma-gescheiden frontends; standaard localhost en deltablueprint.nl |
 | `PASSWORD_RESET_URL` | nee | Frontendpagina voor reset- en uitnodigingslinks; standaard `https://deltablueprint.nl/wachtwoord-instellen` |
 | `MAIL_FROM` | nee | Afzender van mails |
+| `GOOGLE_CLIENT_ID` | nee | Client-ID voor inloggen met Google, dezelfde als in de frontend; leeg = uit (`501`) |
 | `PORT` | nee | Standaard 3000 |
 | `LOG_LEVEL` | nee | Standaard `info` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | later | Voor betalingen |

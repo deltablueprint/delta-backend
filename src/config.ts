@@ -28,6 +28,8 @@ export const config = {
   // de token komt erachter als ?token=...
   passwordResetUrl: env.PASSWORD_RESET_URL ?? 'https://deltablueprint.nl/wachtwoord-instellen',
   mailFrom: env.MAIL_FROM ?? 'Delta Blueprint <noreply@deltablueprint.nl>',
+  // Client-ID van de Google OAuth-client (niet geheim). Leeg: inloggen met Google staat uit.
+  googleClientId: env.GOOGLE_CLIENT_ID?.trim() || null,
 };
 
 if (config.nodeEnv === 'production' && config.jwtSecret === 'dev-only-change-me') {

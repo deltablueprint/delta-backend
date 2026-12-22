@@ -19,12 +19,14 @@ import { dashboardRoutes } from './routes/dashboard.js';
 import { adminProgramRoutes } from './routes/admin-programs.js';
 import { programRoutes } from './routes/programs.js';
 import { authPlugin } from './lib/auth.js';
+import { googleVerifier, type GoogleVerifier } from './lib/google.js';
 import { LogMailer, type Mailer } from './lib/mailer.js';
 import { problem } from './lib/problem.js';
 
-export async function buildApp(opts: { logger?: boolean; mailer?: Mailer } = {}) {
+export async function buildApp(opts: { logger?: boolean; mailer?: Mailer; googleVerifier?: GoogleVerifier } = {}) {
   const app = Fastify({ logger: opts.logger ?? { level: config.logLevel }, trustProxy: true });
   app.decorate('mailer', opts.mailer ?? new LogMailer(app.log));
+  app.decorate('googleVerifier', opts.googleVerifier ?? (config.googleClientId ? googleVerifier(config.googleClientId) : null));
 
   // Alle fouten als application/problem+json, zoals het contract belooft.
   app.setErrorHandler((err: { statusCode?: number; message: string }, request, reply) => {
