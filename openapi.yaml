@@ -45,6 +45,8 @@ tags:
     description: Producten en Stripe Checkout.
   - name: tools
     description: Rekentools en opgeslagen berekeningen.
+  - name: market
+    description: Marktinformatie voor cursisten, zoals de marktsentimentmeter.
   - name: admin-users
     description: Beheer van gebruikers, rollen en profielen.
   - name: admin-content
@@ -383,6 +385,34 @@ paths:
                 oneOf:
                   - { $ref: '#/components/schemas/Subscription' }
                   - { type: 'null' }
+
+  # ---------------------------------------------------------------- market
+  /market/sentiment:
+    get:
+      tags: [market]
+      operationId: getMarketSentiment
+      summary: Marktsentimentmeter (Bear / Zwak / Herstel / Bull) voor het cursistendashboard
+      description: |
+        Eigen markttiming-indicator, dezelfde als de meter in app.deltablueprint.nl.
+        Score 0-100 uit 8 gewogen onderdelen (trend S&P 500, Nasdaq 100 en small
+        caps, sectorbreedte, VIX, momentum, XLY/XLP en HYG/IEF). Rekenwijze:
+        docs/marktsentiment.md.
+
+        Voor elke ingelogde gebruiker, ongeacht inschrijvingen. De backend rekent
+        hoogstens elke 15 minuten opnieuw en geeft daartussen het laatste
+        resultaat terug. Educatieve informatie, geen beleggingsadvies.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MarketSentiment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503':
+          description: Er is (nog) geen marktdata beschikbaar, bv. vlak na een herstart als de bron niet bereikbaar is.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /investor-profiles:
     get:
@@ -2113,6 +2143,52 @@ components:
                       `unlock_after` nog niet af is. Een cursus die al gestart is, blijft open.
                     example: true
                   course: { $ref: '#/components/schemas/CourseSummary' }
+    MarketZone:
+      type: string
+      enum: [bear, weak, recovery, bull]
+      description: |
+        Stand van de meter. Grenzen op de score: bear < 40, weak 40-49,
+        recovery 50-59, bull >= 60. De frontend toont Bear / Zwak / Herstel / Bull.
+      example: weak
+    MarketSentiment:
+      type: object
+      required: [score, zone, signal, as_of, history]
+      properties:
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Score van de laatste slotkoers (of de lopende handelsdag).
+          example: 46
+        zone: { $ref: '#/components/schemas/MarketZone' }
+        signal:
+          type: object
+          description: Laatste bevestigde signaal. Bevestigd na 2 opeenvolgende slotkoersen met score >= 60 (up) of <= 40 (down).
+          required: [state, since]
+          properties:
+            state:
+              type: string
+              enum: [up, down, none]
+              example: down
+            since:
+              type: [string, 'null']
+              format: date
+              description: Handelsdag waarop het signaal bevestigd werd.
+              example: '2026-11-18'
+        as_of:
+          type: string
+          format: date-time
+          description: Tijdstip van de koersdata waarop de score berust.
+          example: '2026-12-22T09:30:00Z'
+        history:
+          type: array
+          description: Score per handelsdag over de laatste ~3 maanden (oud naar nieuw), voor het minigrafiekje.
+          items:
+            type: object
+            required: [date, score]
+            properties:
+              date: { type: string, format: date, example: '2026-12-19' }
+              score: { type: integer, minimum: 0, maximum: 100, example: 44 }
     Dashboard:
       type: object
       required: [first_name, continue, stats, active_program, recommended]
