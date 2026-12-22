@@ -19,17 +19,33 @@ import { dashboardRoutes } from './routes/dashboard.js';
 import { adminProgramRoutes } from './routes/admin-programs.js';
 import { programRoutes } from './routes/programs.js';
 import { authPlugin } from './lib/auth.js';
+import { googleVerifier, type GoogleVerifier } from './lib/google.js';
 import { LogMailer, type Mailer } from './lib/mailer.js';
 import { problem } from './lib/problem.js';
+import rateLimit from '@fastify/rate-limit';
 
-export async function buildApp(opts: { logger?: boolean; mailer?: Mailer } = {}) {
+export async function buildApp(opts: { logger?: boolean; mailer?: Mailer; googleVerifier?: GoogleVerifier; rateLimit?: boolean } = {}) {
   const app = Fastify({ logger: opts.logger ?? { level: config.logLevel }, trustProxy: true });
   app.decorate('mailer', opts.mailer ?? new LogMailer(app.log));
+  app.decorate('googleVerifier', opts.googleVerifier ?? (config.googleClientId ? googleVerifier(config.googleClientId) : null));
+
+  // Alleen routes met config.rateLimit worden beperkt (login, registratie, reset, Google).
+  // Werkt per proces in geheugen; bij meerdere instanties een gedeelde store (Redis) instellen.
+  if (opts.rateLimit ?? config.rateLimitEnabled) {
+    await app.register(rateLimit, {
+      global: false,
+      errorResponseBuilder: (_req, ctx) => ({
+        statusCode: 429,
+        message: `Te veel pogingen. Probeer het opnieuw over ${Math.ceil(ctx.ttl / 1000)} seconden.`,
+      }),
+    });
+  }
 
   // Alle fouten als application/problem+json, zoals het contract belooft.
   app.setErrorHandler((err: { statusCode?: number; message: string }, request, reply) => {
     const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
     if (status >= 500) request.log.error(err);
+    if (status === 429) return problem(reply, 429, 'Te veel pogingen.', { detail: err.message });
     return problem(reply, status, status >= 500 ? 'Er ging iets mis.' : 'Ongeldig verzoek.', {
       ...(status < 500 ? { detail: err.message } : {}),
     });
