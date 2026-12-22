@@ -55,7 +55,15 @@ export async function buildApp(opts: { logger?: boolean; mailer?: Mailer; google
   await app.register(authPlugin);
 
   await app.register(helmet, { contentSecurityPolicy: false });
-  await app.register(cors, { origin: config.corsOrigins, credentials: true });
+  // Frontend en API staan op een ander domein (deltablueprint.nl en api.deltablueprint.nl, lokaal
+  // :5173 en :3000): zonder deze methods blokkeert de browser elke PUT, PATCH en DELETE. Retry-After
+  // (bij 429) en Content-Disposition (downloads) moet de frontend kunnen lezen.
+  await app.register(cors, {
+    origin: config.corsOrigins,
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    exposedHeaders: ['Retry-After', 'Content-Disposition'],
+  });
 
   // Documentatie: /docs (Swagger UI) en /openapi.yaml, rechtstreeks uit het contract.
   await app.register(swagger, { mode: 'static', specification: { path: contractPath, baseDir: '.' } });
