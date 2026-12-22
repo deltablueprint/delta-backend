@@ -70,7 +70,7 @@ Liever een volledige client met hooks (React Query, SWR)? [Orval](https://orval.
 - Lijsten in het beheer: `?page=1&page_size=25&sort=-created_at&q=zoekterm`, antwoord `{ data, meta: { page, page_size, total } }`.
 - Fouten zijn `application/problem+json` met `title`, `status` en bij 422 een `errors`-lijst per veld.
 - Login: `POST /auth/login` geeft een `access_token` (15 min) en `refresh_token`. Stuur `Authorization: Bearer <access_token>` mee; bij `401` eerst `POST /auth/refresh`.
-- Inloggen met Google: `POST /auth/google` met de `credential` uit Google Identity Services. `201` = nieuw account (toon dan de toestemmingen, `needs_consent` is true), `200` = bestaand account.
+- Inloggen met Google: `POST /auth/google` met de `credential` uit Google Identity Services. `200` = bestaand account. `422` op de voorwaardenversies = nieuw account: toon de voorwaarden en stuur hetzelfde token opnieuw met de versies (`201`).
 - Te veel pogingen op login, registratie, reset of Google: `429` met een `Retry-After`-header in seconden.
 - Endpoints met `x-phase: 2` horen niet bij de MVP, maar het prototype gebruikt ze (bv. opgeslagen berekeningen).
 
@@ -197,9 +197,9 @@ Stand nu: `GET /health`, `GET /investor-profiles`, alle `/auth`-endpoints, `/me`
 - Rollen en status worden bij elke request uit de database gelezen: blokkeren of een rol afnemen werkt meteen. Blokkeren en een nieuw wachtwoord trekken ook alle sessies in.
 - Wachtwoorden: scrypt uit Node zelf, minstens 10 tekens (zoals het contract).
 - Wachtwoord vergeten en uitnodigingen van een admin gebruiken dezelfde link: `PASSWORD_RESET_URL?token=...`, die de frontend naar `POST /auth/password-reset/confirm` stuurt. Resetlinks zijn 1 uur geldig, uitnodigingen 7 dagen.
-- **Inloggen met Google:** zie hieronder. Een Google-account wordt gekoppeld aan een bestaand account met hetzelfde e-mailadres. Was dat adres nooit bewezen (geen resetlink gebruikt, geen eerdere Google-login), dan vervallen bij het koppelen het oude wachtwoord en de open sessies: zo kan niemand vooraf een account aanmaken op andermans adres en later meekijken.
 - **Rate limiting:** per IP-adres maximaal 10 loginpogingen per minuut, 20 Google-logins per minuut, 10 registraties per uur, 5 resetaanvragen per 15 minuten en 10 resetbevestigingen per 15 minuten. Daarna `429` met `Retry-After`. De tellers staan in het geheugen van het proces: draai je meer dan één API-instantie, stel dan een gedeelde store (Redis) in. Het IP-adres komt uit `X-Forwarded-For`, dus zet de API altijd achter de reverse proxy.
 - **Logboek:** elke wijziging door een admin aan gebruikers en beleggersprofielen komt in de tabel `audit_log` (wie, wat, wanneer, IP-adres), te lezen via `GET /admin/audit-log`. Van naam en e-mail staat alleen dát ze wijzigden, niet de waarde. Andere beheerroutes kunnen `audit()` uit `src/lib/audit.ts` gebruiken.
+- **Inloggen met Google:** `POST /auth/google` controleert het ID-token met `google-auth-library` (`GOOGLE_CLIENT_ID`; er is geen client secret nodig) en bewaart het Google-ID in `users.google_sub`. Een bestaand account met hetzelfde e-mailadres wordt gekoppeld als Google het adres bevestigd heeft. Was dat adres bij ons nooit bewezen (geen resetlink gebruikt, geen eerdere Google-login), dan vervallen het oude wachtwoord en de open sessies: zo kan niemand vooraf een account aanmaken op andermans adres en later meekijken. Een nieuw account vraagt eerst de versies van voorwaarden en privacy (`422`), en legt dan dezelfde toestemmingen vast als `/auth/register`.
 - **Mail:** er is nog geen mailprovider. `LogMailer` schrijft de mails naar het log; vervang hem via `buildApp({ mailer })`.
 - **Toestemmingen:** de huidige versies en welke verplicht zijn staan in `src/lib/consents.ts` (nu `terms`, `privacy` en `risk_disclaimer` verplicht, versie `v1`). De tekst van de risicodisclaimer staat in [`docs/juridisch/risicodisclaimer-v1.md`](docs/juridisch/risicodisclaimer-v1.md). Registreren legt voorwaarden en privacy vast; de frontend toont daarna de disclaimer zolang `needs_consent` true is, en stuurt de aanvaarding naar `POST /me/consents`. Elke aanvaarding wordt bewaard met versie en tijdstip.
 - Request bodies worden gevalideerd met de schema's uit `openapi.yaml` zelf; de tests controleren elk antwoord tegen het contract.
@@ -213,10 +213,10 @@ Eenmalig in Google Cloud (zie ook [Google: client-id aanmaken](https://developer
 1. Ga naar [console.cloud.google.com](https://console.cloud.google.com) en maak een project, bv. "Delta Blueprint".
 2. Open **Google Auth Platform**. Vul bij **Branding** de appnaam, het support-e-mailadres, het logo en de links naar privacybeleid en voorwaarden in. Kies bij **Audience** "External" en zet de app op "In production" zodra hij live gaat.
 3. Bij **Clients**: **Create client**, type **Web application**. Zet bij **Authorized JavaScript origins**:
-   `https://deltablueprint.nl`, `https://www.deltablueprint.nl`, en voor lokaal `http://localhost` en `http://localhost:5173`.
+   `https://dashboard.deltablueprint.nl`, en voor lokaal `http://localhost` en `http://localhost:5173`.
 4. Kopieer de **Client ID** (eindigt op `.apps.googleusercontent.com`) en zet hem in `GOOGLE_CLIENT_ID` van de backend én in de frontend (bv. `VITE_GOOGLE_CLIENT_ID`). Hij is niet geheim.
 
-Zonder `GOOGLE_CLIENT_ID` geeft `/auth/google` een `503`, en de frontend kan de knop dan verbergen.
+Zonder `GOOGLE_CLIENT_ID` geeft `/auth/google` een `501`; de frontend toont dan "nog niet beschikbaar".
 
 ---
 
@@ -247,11 +247,11 @@ Platforms als Railway, Render, Fly.io of een VPS met Coolify bouwen rechtstreeks
 | --- | --- | --- |
 | `DATABASE_URL` | ja | PostgreSQL-connection string |
 | `JWT_SECRET` | ja in productie | Lange willekeurige string |
-| `GOOGLE_CLIENT_ID` | nee | Client-id voor inloggen met Google; leeg = uit |
 | `RATE_LIMIT_ENABLED` | nee | Standaard `true`; alleen voor tests uitzetten |
 | `CORS_ORIGINS` | nee | Komma-gescheiden frontends; standaard localhost en deltablueprint.nl |
 | `PASSWORD_RESET_URL` | nee | Frontendpagina voor reset- en uitnodigingslinks; standaard `https://deltablueprint.nl/wachtwoord-instellen` |
 | `MAIL_FROM` | nee | Afzender van mails |
+| `GOOGLE_CLIENT_ID` | nee | Client-ID voor inloggen met Google, dezelfde als in de frontend; leeg = uit (`501`) |
 | `PORT` | nee | Standaard 3000 |
 | `LOG_LEVEL` | nee | Standaard `info` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | later | Voor betalingen |

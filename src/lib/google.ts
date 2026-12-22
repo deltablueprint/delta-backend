@@ -1,6 +1,7 @@
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
+import { OAuth2Client } from 'google-auth-library';
 
 export type GoogleIdentity = {
+  /** Vast id van het Google-account; verandert nooit, ook niet als het e-mailadres wijzigt. */
   sub: string;
   email: string;
   email_verified: boolean;
@@ -9,33 +10,30 @@ export type GoogleIdentity = {
   name?: string;
 };
 
-/** Controleert een ID-token van Google en geeft de identiteit terug; gooit een fout als hij ongeldig is. */
-export type GoogleVerifier = (idToken: string) => Promise<GoogleIdentity>;
+/** Geeft de identiteit uit een ID-token van Google, of null als het token ongeldig of verlopen is. */
+export type GoogleVerifier = (idToken: string) => Promise<GoogleIdentity | null>;
 
-const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
-const GOOGLE_CERTS = new URL('https://www.googleapis.com/oauth2/v3/certs');
-
-/**
- * Verifieert de handtekening met de publieke sleutels van Google (gecachet door jose),
- * en controleert uitgever, vervaldatum en dat de token voor onze client-id bestemd is.
- */
-export function googleVerifier(clientIds: string[], keys: JWTVerifyGetKey = createRemoteJWKSet(GOOGLE_CERTS)): GoogleVerifier {
+/** Controleert handtekening, uitgever, vervaldatum en of het token voor onze client-ID bestemd is. */
+export function googleVerifier(clientId: string, client = new OAuth2Client()): GoogleVerifier {
   return async (idToken) => {
-    const { payload } = await jwtVerify(idToken, keys, {
-      issuer: GOOGLE_ISSUERS,
-      audience: clientIds,
-      algorithms: ['RS256'],
-    });
-    if (typeof payload.sub !== 'string' || typeof payload.email !== 'string') {
-      throw new Error('Google-token zonder sub of e-mail');
+    // Eerst apart de publieke sleutels ophalen (de client bewaart ze in cache): is Google
+    // onbereikbaar, dan is dat een serverfout en geen ongeldig token.
+    await client.getFederatedSignonCertsAsync();
+    let payload;
+    try {
+      payload = (await client.verifyIdToken({ idToken, audience: clientId })).getPayload();
+    } catch {
+      // De fout zelf niet loggen: de tekst kan het volledige token bevatten.
+      return null;
     }
+    if (!payload?.sub || !payload.email) return null;
     return {
       sub: payload.sub,
       email: payload.email,
-      email_verified: payload.email_verified === true || payload.email_verified === 'true',
-      given_name: typeof payload.given_name === 'string' ? payload.given_name : undefined,
-      family_name: typeof payload.family_name === 'string' ? payload.family_name : undefined,
-      name: typeof payload.name === 'string' ? payload.name : undefined,
+      email_verified: payload.email_verified === true,
+      given_name: payload.given_name,
+      family_name: payload.family_name,
+      name: payload.name,
     };
   };
 }

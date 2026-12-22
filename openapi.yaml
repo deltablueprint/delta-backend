@@ -138,6 +138,45 @@ paths:
               schema: { $ref: '#/components/schemas/AuthTokens' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+  /auth/google:
+    post:
+      tags: [auth]
+      operationId: loginWithGoogle
+      summary: Inloggen of registreren met Google
+      description: |
+        De frontend haalt met Google Identity Services een ID-token op (de `credential` uit de
+        Google-knop) en stuurt dat hierheen. De backend controleert het token bij Google
+        (handtekening, `aud` = onze client-ID, `iss`, `exp`) en eist `email_verified: true`.
+
+        - **Bestaand account** (zelfde Google-account, of zelfde e-mailadres): de Google-identiteit
+          wordt eraan gekoppeld en de gebruiker is ingelogd (`200`). Een bestaand wachtwoord blijft werken als het e-mailadres
+          al bewezen was (via een resetlink of een eerdere Google-login). Anders vervallen het
+          wachtwoord en de open sessies: iemand anders kan dat account aangemaakt hebben.
+        - **Nieuw e-mailadres:** zonder `accepted_terms_version` en `accepted_privacy_version` geeft dit
+          `422` met fouten op die twee velden. De frontend toont dan de voorwaarden en stuurt hetzelfde
+          token opnieuw mee, nu met de versies. Dan wordt het account aangemaakt (`201`) met de rol
+          `learner`; voor- en achternaam komen uit het Google-profiel. Zoals bij `/auth/register` moet
+          de gebruiker daarna nog de risicodisclaimer aanvaarden (`needs_consent` in `/me`).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoogleLoginRequest' }
+      responses:
+        '200':
+          description: Bestaand account, ingelogd.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokens' }
+        '201':
+          description: Nieuw account aangemaakt en ingelogd.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokens' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /auth/refresh:
     post:
       tags: [auth]
@@ -206,44 +245,6 @@ paths:
         '204': { description: Wachtwoord gewijzigd. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
-  /auth/google:
-    post:
-      tags: [auth]
-      operationId: loginWithGoogle
-      summary: Inloggen of registreren met Google
-      description: |
-        De frontend toont de knop "Inloggen met Google" (Google Identity Services) en stuurt
-        de ID-token (`credential`) die Google teruggeeft naar dit endpoint.
-
-        - Bestaat er al een account met dat Google-account: inloggen (200).
-        - Bestaat er een account met hetzelfde e-mailadres: Google wordt eraan gekoppeld en
-          de gebruiker is ingelogd (200).
-        - Anders wordt een nieuw cursistenaccount aangemaakt (201). Een nieuw account heeft nog
-          geen toestemmingen: `GET /me` geeft dan `needs_consent: true`, en de frontend toont
-          voorwaarden, privacy en risicodisclaimer voor de cursist verder kan.
-
-        Geeft 503 als Google-login op de server (nog) niet ingesteld is.
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/GoogleLoginRequest' }
-      responses:
-        '200':
-          description: Ingelogd met een bestaand account.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/AuthTokens' }
-        '201':
-          description: Nieuw account aangemaakt en ingelogd.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/AuthTokens' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '422': { $ref: '#/components/responses/ValidationError' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
   # ---------------------------------------------------------------- me
   /me:
@@ -1657,11 +1658,6 @@ components:
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
-    ServiceUnavailable:
-      description: Deze functie is op de server niet ingesteld of tijdelijk niet beschikbaar.
-      content:
-        application/problem+json:
-          schema: { $ref: '#/components/schemas/Problem' }
 
   schemas:
     # ------------------------------------------------ algemeen
@@ -1746,11 +1742,11 @@ components:
       type: object
       required: [id_token]
       properties:
-        id_token:
-          type: string
-          description: De `credential` (ID-token) uit Google Identity Services.
-          example: eyJhbGciOiJSUzI1NiJ9.mock.google
+        id_token: { type: string, description: De `credential` (JWT) uit Google Identity Services., example: eyJhbGciOiJSUzI1NiJ9.mock.google }
         locale: { $ref: '#/components/schemas/Locale' }
+        accepted_terms_version: { type: string, description: Alleen nodig als er nog geen account is., example: v2 }
+        accepted_privacy_version: { type: string, description: Alleen nodig als er nog geen account is., example: v3 }
+        marketing_opt_in: { type: boolean, default: false }
     AuthTokens:
       type: object
       required: [access_token, token_type, expires_in, refresh_token]

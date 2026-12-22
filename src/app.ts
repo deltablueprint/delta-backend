@@ -19,24 +19,15 @@ import { dashboardRoutes } from './routes/dashboard.js';
 import { adminProgramRoutes } from './routes/admin-programs.js';
 import { programRoutes } from './routes/programs.js';
 import { authPlugin } from './lib/auth.js';
+import { googleVerifier, type GoogleVerifier } from './lib/google.js';
 import { LogMailer, type Mailer } from './lib/mailer.js';
 import { problem } from './lib/problem.js';
 import rateLimit from '@fastify/rate-limit';
-import { googleVerifier, type GoogleVerifier } from './lib/google.js';
 
-export async function buildApp(
-  opts: { logger?: boolean; mailer?: Mailer; googleVerifier?: GoogleVerifier | null; rateLimit?: boolean } = {},
-) {
+export async function buildApp(opts: { logger?: boolean; mailer?: Mailer; googleVerifier?: GoogleVerifier; rateLimit?: boolean } = {}) {
   const app = Fastify({ logger: opts.logger ?? { level: config.logLevel }, trustProxy: true });
   app.decorate('mailer', opts.mailer ?? new LogMailer(app.log));
-  app.decorate(
-    'googleVerifier',
-    opts.googleVerifier !== undefined
-      ? opts.googleVerifier
-      : config.googleClientIds.length
-        ? googleVerifier(config.googleClientIds)
-        : null,
-  );
+  app.decorate('googleVerifier', opts.googleVerifier ?? (config.googleClientId ? googleVerifier(config.googleClientId) : null));
 
   // Alleen routes met config.rateLimit worden beperkt (login, registratie, reset, Google).
   // Werkt per proces in geheugen; bij meerdere instanties een gedeelde store (Redis) instellen.
