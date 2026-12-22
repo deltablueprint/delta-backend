@@ -97,6 +97,46 @@ paths:
       responses:
         '204': { description: Verwerkt. }
         '400': { $ref: '#/components/responses/BadRequest' }
+  /webhooks/bunny-stream:
+    post:
+      tags: [system]
+      operationId: handleBunnyStreamWebhook
+      summary: Bunny Stream-webhook (enkel voor Bunny)
+      description: |
+        Bunny Stream meldt hier de verwerkingsstatus van een geüploade video. De backend zet dan
+        `processing_status` van de asset (en de duur zodra de video klaar is). Niet aanroepen vanuit de frontend.
+
+        De body is ondertekend met HMAC-SHA256 en de read-only API key van de bibliotheek.
+        Meldingen voor onbekende video's worden genegeerd (204).
+      security: []
+      parameters:
+        - in: header
+          name: X-BunnyStream-Signature
+          required: true
+          schema: { type: string }
+        - in: header
+          name: X-BunnyStream-Signature-Version
+          schema: { type: string, enum: [v1] }
+        - in: header
+          name: X-BunnyStream-Signature-Algorithm
+          schema: { type: string, enum: [hmac-sha256] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [VideoLibraryId, VideoGuid, Status]
+              additionalProperties: true
+              properties:
+                VideoLibraryId: { type: integer, example: 100001 }
+                VideoGuid: { type: string, example: 7f3c1a52-1d0e-4b7a-9b0e-2f7e5c1d9a10 }
+                Status: { type: integer, description: '3 of 4 = klaar, 5 of 8 = mislukt, 0-2 en 6-7 = bezig.', example: 3 }
+      responses:
+        '204': { description: Verwerkt of genegeerd. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
   # ---------------------------------------------------------------- auth
   /auth/register:
@@ -1154,6 +1194,63 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Asset' }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/assets/video-upload:
+    post:
+      tags: [admin-content]
+      operationId: adminCreateVideoUpload
+      summary: Video uploaden naar de videoprovider
+      description: |
+        Maakt een video aan bij de videoprovider (Bunny Stream) en een asset van type `video` met
+        `processing_status: uploading`. De frontend uploadt het bestand daarna **rechtstreeks** naar
+        de provider met het [tus-protocol](https://tus.io), bv. met `tus-js-client`:
+
+        ```js
+        new tus.Upload(file, {
+          endpoint: upload.endpoint,
+          headers: upload.headers,
+          metadata: { ...upload.metadata, filetype: file.type },
+          retryDelays: [0, 3000, 5000, 10000],
+        }).start();
+        ```
+
+        Daarna verwerkt de provider de video; via de webhook gaat `processing_status` naar
+        `processing` en dan `ready` (of `failed`). Volg dat met `GET /admin/assets/{id}`.
+        Met `lesson_id` wordt de video meteen de video van die les (die moet van type `video` zijn).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, example: Wat is een ETF? (video) }
+                lesson_id: { type: [string, 'null'], format: uuid }
+      responses:
+        '201':
+          description: Asset aangemaakt; upload nu het bestand.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VideoUpload' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/assets/{id}/playback:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [admin-content]
+      operationId: adminGetAssetPlayback
+      summary: Video bekijken in het beheer
+      description: Ondertekende afspeel-URL om een video-asset te bekijken, ook als hij nog in geen les zit. Geeft 409 zolang de video niet klaar is.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VideoPlayback' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /admin/assets/upload-url:
     post:
       tags: [admin-content]
@@ -1672,6 +1769,16 @@ components:
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
+    BadGateway:
+      description: Een externe dienst (bv. de videoprovider) gaf een fout.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ServiceUnavailable:
+      description: Deze functie is niet ingesteld op deze server (bv. geen videoprovider).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     TooManyRequests:
       description: Te veel pogingen. Wacht het aantal seconden uit de header `Retry-After`.
       headers:
@@ -2060,9 +2167,19 @@ components:
           description: Lestekst in Markdown (voor type text en exercise, of als toelichting).
         video:
           type: [object, 'null']
-          required: [playback_url, duration_seconds]
+          description: |
+            null als de les geen video heeft, of als de video nog verwerkt wordt.
+            Toon `playback_url` volgens `playback_type`: `embed` in een `<iframe>` (Bunny Stream, Vimeo),
+            `hls` met een HLS-speler, `file` in een gewone `<video>`.
+          required: [playback_url, playback_type, expires_at, duration_seconds]
           properties:
-            playback_url: { type: string, format: uri, description: 'Ondertekende URL, kort geldig.' }
+            playback_url:
+              type: string
+              format: uri
+              description: 'Ondertekende URL, kort geldig: vraag de les opnieuw op na `expires_at`.'
+              example: https://player.mediadelivery.net/embed/100001/7f3c1a52-1d0e-4b7a-9b0e-2f7e5c1d9a10?token=9c1e...&expires=1797436800
+            playback_type: { $ref: '#/components/schemas/PlaybackType' }
+            expires_at: { type: [string, 'null'], format: date-time, description: null als de URL niet verloopt. }
             duration_seconds: { type: integer, example: 480 }
             transcript: { type: [string, 'null'] }
         attachments:
@@ -2393,7 +2510,7 @@ components:
     Asset:
       allOf:
         - type: object
-          required: [id, name, type, storage_url, provider, provider_id, duration_seconds]
+          required: [id, name, type, storage_url, provider, provider_id, duration_seconds, processing_status]
           properties:
             id: { type: string, format: uuid }
             name: { type: string, example: Wat is een ETF? (video) }
@@ -2403,8 +2520,53 @@ components:
             provider_id: { type: [string, 'null'], example: '912345678' }
             duration_seconds: { type: [integer, 'null'], example: 480 }
             transcript: { type: [string, 'null'] }
+            processing_status:
+              oneOf:
+                - { $ref: '#/components/schemas/VideoProcessingStatus' }
+                - { type: 'null' }
+              readOnly: true
+              description: Enkel voor video's die via `POST /admin/assets/video-upload` geüpload zijn; null voor de rest.
             used_in_lessons: { type: integer, readOnly: true, example: 1 }
         - $ref: '#/components/schemas/Timestamps'
+    VideoProcessingStatus:
+      type: string
+      enum: [uploading, processing, ready, failed]
+      description: 'uploading: wacht op het bestand; processing: de provider codeert; ready: afspeelbaar; failed: opnieuw uploaden.'
+      example: ready
+    PlaybackType: { type: string, enum: [embed, hls, file], example: embed }
+    VideoPlayback:
+      type: object
+      required: [playback_url, playback_type, expires_at]
+      properties:
+        playback_url: { type: string, format: uri }
+        playback_type: { $ref: '#/components/schemas/PlaybackType' }
+        expires_at: { type: [string, 'null'], format: date-time }
+    VideoUpload:
+      type: object
+      required: [asset, upload]
+      properties:
+        asset: { $ref: '#/components/schemas/Asset' }
+        upload:
+          type: object
+          required: [protocol, endpoint, headers, metadata, expires_at]
+          properties:
+            protocol: { type: string, enum: [tus] }
+            endpoint: { type: string, format: uri, example: https://video.bunnycdn.com/tusupload }
+            headers:
+              type: object
+              additionalProperties: { type: string }
+              description: Meesturen met elke tus-request.
+              example:
+                AuthorizationSignature: 3f1b...
+                AuthorizationExpire: '1797436800'
+                VideoId: 7f3c1a52-1d0e-4b7a-9b0e-2f7e5c1d9a10
+                LibraryId: '100001'
+            metadata:
+              type: object
+              additionalProperties: { type: string }
+              description: tus-metadata; voeg zelf `filetype` (MIME-type van het bestand) toe.
+              example: { title: Wat is een ETF? (video) }
+            expires_at: { type: string, format: date-time, description: Tot wanneer de upload mag starten of hervatten. }
     AssetInput:
       type: object
       properties:

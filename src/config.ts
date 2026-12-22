@@ -28,6 +28,21 @@ export const config = {
   // de token komt erachter als ?token=...
   passwordResetUrl: env.PASSWORD_RESET_URL ?? 'https://deltablueprint.nl/wachtwoord-instellen',
   mailFrom: env.MAIL_FROM ?? 'Delta Blueprint <noreply@deltablueprint.nl>',
+  video: {
+    // bunny (Bunny Stream), fake (in het geheugen, voor lokaal) of leeg (geen uploads mogelijk).
+    // Zonder waarde: fake buiten productie, niets in productie.
+    provider: (env.VIDEO_PROVIDER ?? (env.NODE_ENV === 'production' ? '' : 'fake')).trim().toLowerCase(),
+    // Hoe lang een afspeel-URL geldig is, en een upload-ticket.
+    playbackTtl: Number(env.VIDEO_PLAYBACK_TTL ?? 2 * 3600),
+    uploadTtl: Number(env.VIDEO_UPLOAD_TTL ?? 24 * 3600),
+    bunny: {
+      libraryId: env.BUNNY_STREAM_LIBRARY_ID ?? '',
+      apiKey: env.BUNNY_STREAM_API_KEY ?? '',
+      tokenKey: env.BUNNY_STREAM_TOKEN_KEY ?? '',
+      readOnlyApiKey: env.BUNNY_STREAM_READONLY_API_KEY ?? '',
+      playerBaseUrl: env.BUNNY_STREAM_PLAYER_URL || undefined,
+    },
+  },
   // Beperkt pogingen op login, registratie, reset en Google-login per IP-adres.
   rateLimitEnabled: (env.RATE_LIMIT_ENABLED ?? 'true') !== 'false',
   // Client-ID van de Google OAuth-client (niet geheim). Leeg: inloggen met Google staat uit.
@@ -36,4 +51,22 @@ export const config = {
 
 if (config.nodeEnv === 'production' && config.jwtSecret === 'dev-only-change-me') {
   throw new Error('JWT_SECRET moet gezet zijn in productie.');
+}
+
+if (!['', 'bunny', 'fake'].includes(config.video.provider)) {
+  throw new Error(`VIDEO_PROVIDER moet bunny, fake of leeg zijn, niet "${config.video.provider}".`);
+}
+if (config.video.provider === 'bunny') {
+  const missing = Object.entries({
+    BUNNY_STREAM_LIBRARY_ID: config.video.bunny.libraryId,
+    BUNNY_STREAM_API_KEY: config.video.bunny.apiKey,
+    BUNNY_STREAM_TOKEN_KEY: config.video.bunny.tokenKey,
+    BUNNY_STREAM_READONLY_API_KEY: config.video.bunny.readOnlyApiKey,
+  })
+    .filter(([, v]) => !v)
+    .map(([k]) => k);
+  if (missing.length) throw new Error(`VIDEO_PROVIDER=bunny, maar dit ontbreekt: ${missing.join(', ')}.`);
+}
+if (config.nodeEnv === 'production' && config.video.provider === 'fake') {
+  throw new Error('VIDEO_PROVIDER=fake mag niet in productie.');
 }

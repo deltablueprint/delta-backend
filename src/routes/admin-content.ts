@@ -574,6 +574,10 @@ export const adminContentRoutes: FastifyPluginAsync = async (app) => {
     if (asset._count.lessons || asset._count.attachments)
       return problem(reply, 409, 'Deze asset wordt nog gebruikt in een les.', { detail: 'Haal hem eerst uit de lessen.' });
     await prisma.asset.delete({ where: { id: asset.id } });
+    // Een video die via de backend geüpload is, ook bij de provider opruimen (best effort).
+    if (asset.processing_status && app.video && asset.provider === app.video.name && asset.provider_id) {
+      await app.video.deleteVideo(asset.provider_id).catch((err) => request.log.warn({ err }, 'video niet verwijderd bij de provider'));
+    }
     return reply.code(204).send();
   });
 };

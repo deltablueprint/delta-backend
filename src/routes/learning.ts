@@ -4,7 +4,7 @@ import type { components } from '../generated/api.js';
 import { prisma } from '../db.js';
 import { authenticate } from '../lib/auth.js';
 import { Access, optionalAuthenticate } from '../lib/access.js';
-import { playbackUrl } from '../lib/content.js';
+import { videoPlayback } from '../lib/video/playback.js';
 import { enumParam, uuidParam, uuidPathParams } from '../lib/listing.js';
 import { problem } from '../lib/problem.js';
 import { validateBody, validationProblem, type FieldError } from '../lib/validation.js';
@@ -184,10 +184,13 @@ export const learningRoutes: FastifyPluginAsync = async (app) => {
 
     const order = course.modules.flatMap((m) => m.lessons.map((l) => l.id));
     const i = order.indexOf(lesson.id);
-    const url = lesson.type === 'video' && lesson.asset ? playbackUrl(lesson.asset) : null;
-    const video = url
+    // Pas hier, na de toegangscontrole van openLesson, wordt een ondertekende afspeel-URL gemaakt.
+    const playback = lesson.type === 'video' && lesson.asset ? videoPlayback(lesson.asset, app.video) : null;
+    const video = playback
       ? {
-          playback_url: url,
+          playback_url: playback.url,
+          playback_type: playback.type,
+          expires_at: playback.expires_at?.toISOString() ?? null,
           duration_seconds: lesson.asset!.duration_seconds ?? lesson.duration_minutes * 60,
           transcript: lesson.asset!.transcript,
         }
