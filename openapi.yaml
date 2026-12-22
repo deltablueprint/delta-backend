@@ -246,6 +246,29 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
+  /consent-documents:
+    get:
+      tags: [auth]
+      operationId: listConsentDocuments
+      summary: Huidige versies van voorwaarden, privacy, risicodisclaimer en marketing
+      description: |
+        Publiek, zodat de registratiepagina de juiste `accepted_terms_version` en
+        `accepted_privacy_version` kan meesturen zonder dat de frontend de versies
+        zelf moet bijhouden. Dezelfde versies als `current_version` in `GET /me/consents`.
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ConsentDocument' }
+
   # ---------------------------------------------------------------- me
   /me:
     get:
@@ -1706,6 +1729,17 @@ components:
     ExperienceLevel: { type: string, enum: [beginner, intermediate, expert], example: beginner }
     RiskTolerance: { type: string, enum: [low, medium, high], example: medium }
     ConsentType: { type: string, enum: [terms, privacy, marketing, risk_disclaimer], example: terms }
+    ConsentDocument:
+      type: object
+      required: [type, current_version, required, document_url]
+      properties:
+        type: { $ref: '#/components/schemas/ConsentType' }
+        current_version: { type: string, example: v1 }
+        required:
+          type: boolean
+          description: true als de gebruiker deze versie moet aanvaarden om het platform te gebruiken.
+          example: true
+        document_url: { type: string, format: uri, example: 'https://deltablueprint.nl/voorwaarden' }
     CourseStatus: { type: string, enum: [draft, published, archived], example: published }
     CourseLevel: { type: string, enum: [beginner, intermediate, expert], example: beginner }
     LessonType: { type: string, enum: [video, text, quiz, exercise, tool, live], example: video }
