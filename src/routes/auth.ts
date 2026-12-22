@@ -13,19 +13,45 @@ import { blankFields, validateBody, validationProblem, type FieldError } from '.
 
 type S = components['schemas'];
 
+// Pogingen per IP-adres. Ruim genoeg voor iemand die zich vergist, te krap om wachtwoorden te raden.
+const limit = (max: number, timeWindow: string) => ({ config: { rateLimit: { max, timeWindow } } });
+const LIMITS = {
+  login: limit(10, '1 minute'),
+  google: limit(20, '1 minute'),
+  register: limit(10, '1 hour'),
+  reset: limit(5, '15 minutes'),
+  confirm: limit(10, '15 minutes'),
+};
+/** Een nieuw account moet de huidige voorwaarden en privacyverklaring aanvaarden. */
+function signupConsentErrors(b: { accepted_terms_version?: string; accepted_privacy_version?: string }): FieldError[] {
+  const errors: FieldError[] = [];
+  for (const type of ['terms', 'privacy'] as const) {
+    const field = `accepted_${type}_version` as const;
+    const { version } = CONSENT_DOCUMENTS[type];
+    if (b[field] !== version) errors.push({ field, message: `De huidige versie is ${version}.` });
+  }
+  return errors;
+}
+
+/** Toestemmingen bij een nieuw account, nadat signupConsentErrors niets vond. */
+const signupConsents = (marketing: boolean | undefined) =>
+  (['terms', 'privacy', ...(marketing ? (['marketing'] as const) : [])] as const).map((type) => ({
+    type,
+    version: CONSENT_DOCUMENTS[type].version,
+  }));
+
+const withRoles = { roles: { include: { role: true } } } satisfies Prisma.UserInclude;
+const isUniqueViolation = (err: unknown) => err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+
 export const authRoutes: FastifyPluginAsync = async (app) => {
   const sign = (claims: Parameters<typeof app.jwt.sign>[0]) => app.jwt.sign(claims);
 
   app.post<{ Body: S['RegisterRequest'] }>(
     '/auth/register',
-    { preHandler: validateBody('register') },
+    { ...LIMITS.register, preHandler: validateBody('register') },
     async (request, reply) => {
       const b = request.body;
-      const errors: FieldError[] = blankFields(b, ['first_name', 'last_name']);
-      if (b.accepted_terms_version !== CONSENT_DOCUMENTS.terms.version)
-        errors.push({ field: 'accepted_terms_version', message: `De huidige versie is ${CONSENT_DOCUMENTS.terms.version}.` });
-      if (b.accepted_privacy_version !== CONSENT_DOCUMENTS.privacy.version)
-        errors.push({ field: 'accepted_privacy_version', message: `De huidige versie is ${CONSENT_DOCUMENTS.privacy.version}.` });
+      const errors: FieldError[] = [...blankFields(b, ['first_name', 'last_name']), ...signupConsentErrors(b)];
       if (errors.length) return validationProblem(reply, errors);
 
       const email = normalizeEmail(b.email);
@@ -42,19 +68,13 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
               last_login_at: new Date(),
               roles: { create: await roleConnections(tx, ['learner']) },
               profile: { create: {} },
-              consents: {
-                create: [
-                  { type: 'terms', version: b.accepted_terms_version },
-                  { type: 'privacy', version: b.accepted_privacy_version },
-                  ...(b.marketing_opt_in ? [{ type: 'marketing' as const, version: CONSENT_DOCUMENTS.marketing.version }] : []),
-                ],
-              },
+              consents: { create: signupConsents(b.marketing_opt_in) },
             },
           }),
         );
         return reply.code(201).send(await issueTokens(sign, user.id, ['learner']));
       } catch (err) {
-        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        if (isUniqueViolation(err)) {
           return problem(reply, 409, 'Dit e-mailadres is al in gebruik.', {
             errors: [{ field: 'email', message: 'Dit e-mailadres is al in gebruik.' }],
           });
@@ -64,7 +84,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.post<{ Body: S['LoginRequest'] }>('/auth/login', { preHandler: validateBody('login') }, async (request, reply) => {
+  app.post<{ Body: S['LoginRequest'] }>('/auth/login', { ...LIMITS.login, preHandler: validateBody('login') }, async (request, reply) => {
     const user = await prisma.user.findUnique({
       where: { email: normalizeEmail(request.body.email) },
       include: { roles: { include: { role: true } } },
@@ -76,6 +96,86 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     await prisma.user.update({ where: { id: user.id }, data: { last_login_at: new Date() } });
     return issueTokens(sign, user.id, user.roles.map((r) => r.role.name));
   });
+
+  app.post<{ Body: S['GoogleLoginRequest'] }>(
+    '/auth/google',
+    { ...LIMITS.google, preHandler: validateBody('loginWithGoogle') },
+    async (request, reply) => {
+      const b = request.body;
+      // Zelfde antwoord als een endpoint dat nog niet gebouwd is; de frontend toont dan "nog niet beschikbaar".
+      if (!app.googleVerifier) return problem(reply, 501, 'Inloggen met Google is nog niet ingesteld.');
+
+      const google = await app.googleVerifier(b.id_token);
+      if (!google) return problem(reply, 401, 'Inloggen met Google is mislukt.', { detail: 'Het Google-token is ongeldig of verlopen.' });
+      if (!google.email_verified) return problem(reply, 401, 'Dit Google-account heeft geen bevestigd e-mailadres.');
+      const email = normalizeEmail(google.email);
+
+      // Eerst op Google-ID (dat blijft gelijk als het e-mailadres wijzigt), dan op e-mailadres.
+      const findExisting = async () =>
+        (await prisma.user.findUnique({ where: { google_sub: google.sub }, include: withRoles })) ??
+        (await prisma.user.findUnique({ where: { email }, include: withRoles }));
+
+      let user = await findExisting();
+      let created = false;
+      if (!user) {
+        const errors = signupConsentErrors(b);
+        if (errors.length) return validationProblem(reply, errors);
+
+        const [first, ...rest] = (google.name ?? '').trim().split(/\s+/);
+        try {
+          user = await prisma.$transaction(async (tx) =>
+            tx.user.create({
+              data: {
+                email,
+                google_sub: google.sub,
+                email_verified_at: new Date(),
+                first_name: google.given_name?.trim() || first || email.split('@')[0],
+                // Niet elk Google-account heeft een achternaam; de gebruiker kan ze aanvullen in het profiel.
+                last_name: google.given_name ? (google.family_name?.trim() ?? '') : rest.join(' '),
+                locale: b.locale ?? 'nl',
+                last_login_at: new Date(),
+                roles: { create: await roleConnections(tx, ['learner']) },
+                profile: { create: {} },
+                consents: { create: signupConsents(b.marketing_opt_in) },
+              },
+              include: withRoles,
+            }),
+          );
+          created = true;
+        } catch (err) {
+          // Twee gelijktijdige verzoeken: het andere maakte het account net aan. Dan gewoon inloggen.
+          if (!isUniqueViolation(err)) throw err;
+          user = await findExisting();
+          if (!user) throw err;
+        }
+      }
+
+      if (!created) {
+        if (user.status !== 'active') return problem(reply, 401, 'Dit account is geblokkeerd.', { detail: 'Neem contact op met Delta Blueprint.' });
+        // De voorwaarde op google_sub voorkomt dat een bestaande koppeling overschreven wordt.
+        // Was het e-mailadres nooit bewezen, dan kan iemand anders het account aangemaakt hebben met
+        // een wachtwoord dat hij kent. Google bewijst nu wie de eigenaar is: dat wachtwoord en alle
+        // open sessies vervallen. De eigenaar kan altijd een nieuw wachtwoord instellen via de mail.
+        const { id, email_verified_at } = user;
+        const linked = await prisma.$transaction(async (tx) => {
+          const { count } = await tx.user.updateMany({
+            where: { id, OR: [{ google_sub: null }, { google_sub: google.sub }] },
+            data: {
+              google_sub: google.sub,
+              last_login_at: new Date(),
+              ...(email_verified_at ? {} : { email_verified_at: new Date(), password_hash: null }),
+            },
+          });
+          if (count === 1 && !email_verified_at) {
+            await tx.refreshToken.updateMany({ where: { user_id: id, revoked_at: null }, data: { revoked_at: new Date() } });
+          }
+          return count === 1;
+        });
+        if (!linked) return problem(reply, 401, 'Dit account is al gekoppeld aan een ander Google-account.');
+      }
+      return reply.code(created ? 201 : 200).send(await issueTokens(sign, user.id, user.roles.map((r) => r.role.name)));
+    },
+  );
 
   app.post<{ Body: { refresh_token: string } }>(
     '/auth/refresh',
@@ -100,7 +200,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Body: { email: string } }>(
     '/auth/password-reset',
-    { preHandler: validateBody('requestPasswordReset') },
+    { ...LIMITS.reset, preHandler: validateBody('requestPasswordReset') },
     async (request, reply) => {
       const user = await prisma.user.findUnique({ where: { email: normalizeEmail(request.body.email) } });
       // Altijd 202, zodat niemand kan nagaan welke adressen een account hebben.
@@ -123,7 +223,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Body: { token: string; password: string } }>(
     '/auth/password-reset/confirm',
-    { preHandler: validateBody('confirmPasswordReset') },
+    { ...LIMITS.confirm, preHandler: validateBody('confirmPasswordReset') },
     async (request, reply) => {
       const row = await prisma.passwordToken.findUnique({ where: { token_hash: sha256(request.body.token) } });
       if (!row || row.used_at || row.expires_at <= new Date()) {
@@ -133,7 +233,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       const { count } = await prisma.passwordToken.updateMany({ where: { id: row.id, used_at: null }, data: { used_at: new Date() } });
       if (count !== 1) return problem(reply, 400, 'Deze link is ongeldig of verlopen.');
       await prisma.$transaction([
-        prisma.user.update({ where: { id: row.user_id }, data: { password_hash } }),
+        // De link kwam per mail aan, dus het e-mailadres is nu bewezen.
+        prisma.user.update({
+          where: { id: row.user_id },
+          data: { password_hash, email_verified_at: new Date() },
+        }),
         // Een nieuw wachtwoord logt alle bestaande sessies uit.
         prisma.refreshToken.updateMany({ where: { user_id: row.user_id, revoked_at: null }, data: { revoked_at: new Date() } }),
         prisma.passwordToken.updateMany({ where: { user_id: row.user_id, used_at: null }, data: { used_at: new Date() } }),

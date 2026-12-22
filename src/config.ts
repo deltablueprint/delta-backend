@@ -30,6 +30,10 @@ export const config = {
   // Publieke verificatiepagina in de frontend; de certificaatcode komt erachter als /CODE.
   certificateVerifyUrl: env.CERTIFICATE_VERIFY_URL ?? 'https://deltablueprint.nl/certificaat',
   mailFrom: env.MAIL_FROM ?? 'Delta Blueprint <noreply@deltablueprint.nl>',
+  // Beperkt pogingen op login, registratie, reset en Google-login per IP-adres.
+  rateLimitEnabled: (env.RATE_LIMIT_ENABLED ?? 'true') !== 'false',
+  // Client-ID van de Google OAuth-client (niet geheim). Leeg: inloggen met Google staat uit.
+  googleClientId: env.GOOGLE_CLIENT_ID?.trim() || null,
 };
 
 if (config.nodeEnv === 'production' && config.jwtSecret === 'dev-only-change-me') {
