@@ -9,6 +9,7 @@ Backend en API-contract voor het Delta Blueprint leerplatform: de cursistenomgev
 | Contract | [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1) |
 | Leesbare documentatie | `/docs` op een draaiende backend, of plak het bestand in [editor.swagger.io](https://editor.swagger.io) |
 | Datamodel (MVP-tabellen) | [`prisma/schema.prisma`](prisma/schema.prisma) |
+| Prototype beheerpaneel (ontwerpreferentie) | [`docs/prototypes/`](docs/prototypes/) |
 | Productie (voorstel) | `https://api.deltablueprint.nl/v1` |
 
 ---
