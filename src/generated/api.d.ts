@@ -598,7 +598,8 @@ export interface paths {
         put?: never;
         /**
          * Stripe Checkout starten voor een product
-         * @description Stuur de gebruiker door naar `checkout_url`. Na betaling maakt de webhook de enrollment aan.
+         * @description Stuur de gebruiker door naar `checkout_url`. Na betaling maakt de webhook de inschrijvingen aan
+         *     voor alles wat het product ontsluit, en zet de factuur in Jortt. 503 als Stripe niet ingesteld is.
          */
         post: operations["createCheckoutSession"];
         delete?: never;
@@ -1190,6 +1191,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/software": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Softwarepakketten waar je toegang toe kunt geven (zoals Wave Trade) */
+        get: operations["adminListSoftware"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Betalingen via Stripe, met de status in Jortt */
+        get: operations["adminListOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/orders/{id}/jortt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Factuur (opnieuw) naar Jortt zetten
+         * @description Voor een bestelling met jortt_status pending of failed. Een bestelling die al in Jortt staat, geeft 409.
+         */
+        post: operations["adminSyncOrderToJortt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/enrollments": {
         parameters: {
             query?: never;
@@ -1464,10 +1521,11 @@ export interface components {
          */
         GrantType: "course" | "program" | "collection" | "tool" | "all_access";
         /**
+         * @description `software` is toegang tot een softwarepakket zoals Wave Trade; `target_id` is dan het id uit `GET /admin/software`.
          * @example program
          * @enum {string}
          */
-        EnrollmentTargetType: "course" | "program";
+        EnrollmentTargetType: "course" | "program" | "software";
         /**
          * @example subscription
          * @enum {string}
@@ -2019,7 +2077,7 @@ export interface components {
             grant_type: components["schemas"]["GrantType"];
             /**
              * Format: uuid
-             * @description null bij all_access.
+             * @description null bij all_access. Bij `tool` het id van het softwarepakket (`GET /admin/software`).
              */
             grant_id: string | null;
             /** @example Alle cursussen en trajecten */
@@ -2037,18 +2095,37 @@ export interface components {
             name: string;
             description?: string | null;
             type: components["schemas"]["ProductType"];
-            /** @example 29900 */
+            /**
+             * @description Prijs excl. btw, in eurocent.
+             * @example 36500
+             */
             price_cents: number;
+            /**
+             * @description Btw-percentage bovenop price_cents.
+             * @example 21
+             */
+            vat_percent: number;
+            /**
+             * @description Wat de klant betaalt, incl. btw.
+             * @example 44165
+             */
+            readonly price_incl_vat_cents: number;
             /**
              * @example EUR
              * @enum {string}
              */
             currency: "EUR";
             billing_interval: components["schemas"]["BillingInterval"];
+            /**
+             * @description Enkel voor `one_time`: hoe lang de toegang na betaling geldt, in dagen. null is levenslang.
+             *     Bij `subscription` loopt de toegang tot het einde van de betaalde periode.
+             * @example 365
+             */
+            access_days: number | null;
             /** @example true */
             is_active: boolean;
             /**
-             * @description Enkel in /admin.
+             * @description Enkel in /admin. Leeg: de backend maakt de prijs zelf aan in Checkout.
              * @example price_1Q2w3E
              */
             stripe_price_id?: string | null;
@@ -2058,10 +2135,13 @@ export interface components {
             name?: string;
             description?: string | null;
             type?: components["schemas"]["ProductType"];
+            /** @description Excl. btw. */
             price_cents?: number;
+            vat_percent?: number;
             /** @enum {string} */
             currency?: "EUR";
             billing_interval?: components["schemas"]["BillingInterval"];
+            access_days?: number | null;
             is_active?: boolean;
             stripe_price_id?: string | null;
         };
@@ -2087,6 +2167,70 @@ export interface components {
              * @example https://checkout.stripe.com/c/pay/cs_test_a1b2c3
              */
             checkout_url: string;
+        };
+        Software: {
+            /** Format: uuid */
+            id: string;
+            /** @example wave-trade */
+            code: string;
+            /** @example Wave Trade software */
+            name: string;
+            /**
+             * Format: uri
+             * @example https://app.deltablueprint.nl
+             */
+            url?: string | null;
+        };
+        /**
+         * @example paid
+         * @enum {string}
+         */
+        OrderStatus: "paid" | "refunded";
+        /**
+         * @description pending: nog niet doorgezet. synced: factuur staat in Jortt. failed: doorzetten mislukte (zie `jortt_error`,
+         *     opnieuw proberen kan). skipped: Jortt is niet ingesteld of het bedrag is 0.
+         * @example synced
+         * @enum {string}
+         */
+        JorttStatus: "pending" | "synced" | "failed" | "skipped";
+        /** @description Eén betaling via Stripe (een aankoop of een verlenging van een abonnement). */
+        Order: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            /** @example Lotte Peeters */
+            user_name: string;
+            /** Format: email */
+            user_email: string;
+            /** Format: uuid */
+            product_id: string | null;
+            /** @example ETF Beleggen */
+            product_name: string;
+            status: components["schemas"]["OrderStatus"];
+            /** @example 36500 */
+            amount_excl_vat_cents: number;
+            /** @example 7665 */
+            vat_cents: number;
+            /** @example 44165 */
+            amount_incl_vat_cents: number;
+            /** @enum {string} */
+            currency: "EUR";
+            /** Format: date-time */
+            paid_at: string;
+            /**
+             * Format: date-time
+             * @description Tot wanneer deze betaling toegang geeft; null is levenslang.
+             */
+            period_end: string | null;
+            stripe_checkout_session_id?: string | null;
+            stripe_invoice_id?: string | null;
+            jortt_status: components["schemas"]["JorttStatus"];
+            /** Format: uuid */
+            jortt_invoice_id: string | null;
+            jortt_error: string | null;
+            /** Format: date-time */
+            created_at: string;
         };
         Subscription: {
             /** Format: uuid */
@@ -3735,6 +3879,7 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             422: components["responses"]["ValidationError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     listSavedCalculations: {
@@ -5061,6 +5206,84 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             422: components["responses"]["ValidationError"];
+        };
+    };
+    adminListSoftware: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Software"][];
+                    };
+                };
+            };
+        };
+    };
+    adminListOrders: {
+        parameters: {
+            query?: {
+                /** @description Paginanummer, vanaf 1. */
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                /** @description Veldnaam, met `-` ervoor voor aflopend. Bv. `-created_at`. */
+                sort?: components["parameters"]["Sort"];
+                user_id?: string;
+                product_id?: string;
+                jortt_status?: components["schemas"]["JorttStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageEnvelope"] & {
+                        data?: components["schemas"]["Order"][];
+                    };
+                };
+            };
+        };
+    };
+    adminSyncOrderToJortt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Doorgezet (of opnieuw mislukt; zie jortt_status). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     adminListEnrollments: {

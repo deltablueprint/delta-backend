@@ -1,0 +1,151 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { prisma } from '../src/db.js';
+import { bearer, createCourse, createUser, expectContract, login, resetDb, setupApp } from './helpers.js';
+
+let ctx: Awaited<ReturnType<typeof setupApp>>;
+let admin: string;
+
+beforeAll(async () => {
+  ctx = await setupApp();
+});
+afterAll(async () => {
+  await ctx.app.close();
+});
+beforeEach(async () => {
+  await resetDb();
+  ctx.stripe.sessions = [];
+  ctx.jortt.invoices = [];
+  const a = await createUser({ roles: ['admin'], email: 'admin@example.com' });
+  admin = (await login(ctx.app, a.email)).access_token;
+});
+
+const waveTrade = () => prisma.software.findUniqueOrThrow({ where: { code: 'wave-trade' } });
+
+async function product(body: Record<string, unknown>, grants: Record<string, unknown>[]) {
+  const res = await ctx.app.inject({ method: 'POST', url: '/v1/admin/products', headers: bearer(admin), payload: body });
+  const p = expectContract(res, 'adminCreateProduct', 201);
+  const g = await ctx.app.inject({ method: 'PUT', url: `/v1/admin/products/${p.id}/grants`, headers: bearer(admin), payload: { grants } });
+  return expectContract(g, 'adminReplaceProductGrants', 200);
+}
+
+function webhook(event: unknown) {
+  const payload = JSON.stringify(event);
+  return ctx.app.inject({ method: 'POST', url: '/v1/webhooks/stripe', headers: { 'content-type': 'application/json', 'stripe-signature': ctx.stripe.sign(payload) }, payload });
+}
+
+describe('producten', () => {
+  it('maakt een product met btw, looptijd en wat het ontsluit', async () => {
+    const { course } = await createCourse();
+    const wt = await waveTrade();
+    const p = await product(
+      { name: 'Basis Optiebeleggen', type: 'one_time', price_cents: 125000, access_days: 365 },
+      [{ grant_type: 'course', grant_id: course.id }, { grant_type: 'tool', grant_id: wt.id }],
+    );
+    expect(p).toMatchObject({ price_cents: 125000, vat_percent: 21, price_incl_vat_cents: 151250, access_days: 365 });
+    expect(p.grants.map((g: { grant_title: string }) => g.grant_title).sort()).toEqual([course.title, 'Wave Trade software'].sort());
+
+    const pub = await ctx.app.inject({ method: 'GET', url: '/v1/products' });
+    const body = expectContract(pub, 'listProducts', 200);
+    expect(body.data[0]).not.toHaveProperty('stripe_price_id');
+  });
+
+  it('weigert een abonnement zonder interval en een looptijd bij een abonnement', async () => {
+    const r1 = await ctx.app.inject({ method: 'POST', url: '/v1/admin/products', headers: bearer(admin), payload: { name: 'X', type: 'subscription', price_cents: 100 } });
+    expectContract(r1, 'adminCreateProduct', 422);
+    const r2 = await ctx.app.inject({ method: 'POST', url: '/v1/admin/products', headers: bearer(admin), payload: { name: 'X', type: 'subscription', billing_interval: 'year', access_days: 30, price_cents: 100 } });
+    expectContract(r2, 'adminCreateProduct', 422);
+  });
+
+  it('is alleen voor admin', async () => {
+    const u = await createUser();
+    const t = (await login(ctx.app, u.email)).access_token;
+    const res = await ctx.app.inject({ method: 'GET', url: '/v1/admin/products', headers: bearer(t) });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('lijst de software', async () => {
+    const res = await ctx.app.inject({ method: 'GET', url: '/v1/admin/software', headers: bearer(admin) });
+    const body = expectContract(res, 'adminListSoftware', 200);
+    expect(body.data.map((s: { code: string }) => s.code)).toContain('wave-trade');
+  });
+});
+
+describe('kopen', () => {
+  it('eenmalig: checkout, webhook, toegang voor een jaar en factuur in Jortt', async () => {
+    const { course } = await createCourse({ status: 'published' });
+    const p = await product({ name: 'Basis Optiebeleggen', type: 'one_time', price_cents: 125000, access_days: 365 }, [{ grant_type: 'course', grant_id: course.id }]);
+    const u = await createUser({ email: 'koper@example.com' });
+    const t = (await login(ctx.app, u.email)).access_token;
+
+    const co = await ctx.app.inject({ method: 'POST', url: '/v1/checkout/sessions', headers: bearer(t), payload: { product_id: p.id, success_url: 'https://dashboard.deltablueprint.nl/bedankt', cancel_url: 'https://dashboard.deltablueprint.nl/aanbod' } });
+    const s = expectContract(co, 'createCheckoutSession', 201);
+    expect(ctx.stripe.sessions[0]).toMatchObject({ mode: 'payment', unitAmountInclVat: 151250, customerEmail: 'koper@example.com' });
+
+    const event = {
+      id: 'evt_1', object: 'event', type: 'checkout.session.completed',
+      data: { object: { id: s.session_id, object: 'checkout.session', mode: 'payment', payment_status: 'paid', amount_total: 151250, created: 1798000000, customer: 'cus_1', metadata: { user_id: u.id, product_id: p.id } } },
+    };
+    expect((await webhook(event)).statusCode).toBe(204);
+    expect((await webhook(event)).statusCode).toBe(204); // tweede keer: niets dubbel
+
+    const enr = await prisma.enrollment.findMany({ where: { user_id: u.id } });
+    expect(enr).toHaveLength(1);
+    expect(enr[0]).toMatchObject({ target_id: course.id, source: 'order' });
+    expect(Math.round((enr[0].expires_at!.getTime() - 1798000000 * 1000) / 86_400_000)).toBe(365);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).stripe_customer_id).toBe('cus_1');
+
+    expect(ctx.jortt.invoices).toHaveLength(1);
+    expect(ctx.jortt.invoices[0]).toMatchObject({ amountExclVatCents: 125000, vatPercent: 21 });
+
+    const orders = await ctx.app.inject({ method: 'GET', url: '/v1/admin/orders', headers: bearer(admin) });
+    const ob = expectContract(orders, 'adminListOrders', 200);
+    expect(ob.data[0]).toMatchObject({ amount_incl_vat_cents: 151250, vat_cents: 26250, jortt_status: 'synced', user_email: 'koper@example.com' });
+  });
+
+  it('abonnement: elke betaalde factuur verlengt de toegang tot software en cursussen', async () => {
+    const { course } = await createCourse({ status: 'published' });
+    const wt = await waveTrade();
+    const p = await product({ name: 'Wave Trade', type: 'subscription', billing_interval: 'month', price_cents: 7500 }, [{ grant_type: 'tool', grant_id: wt.id }, { grant_type: 'course', grant_id: course.id }]);
+    const u = await createUser();
+    const inv = (id: string, end: number) => ({
+      id: `evt_${id}`, object: 'event', type: 'invoice.paid',
+      data: { object: { id, object: 'invoice', customer: 'cus_2', amount_paid: 9075, created: end - 2592000, period_end: end, lines: { data: [{ period: { end } }] },
+        parent: { subscription_details: { subscription: 'sub_1', metadata: { user_id: u.id, product_id: p.id } } } } },
+    });
+    await webhook(inv('in_1', 1798000000));
+    await webhook(inv('in_2', 1800600000));
+    const enr = await prisma.enrollment.findMany({ where: { user_id: u.id }, orderBy: { target_type: 'asc' } });
+    expect(enr.map((e) => e.target_type).sort()).toEqual(['course', 'software']);
+    for (const e of enr) expect(e.expires_at!.getTime()).toBe((1800600000 + 3 * 86400) * 1000);
+    expect(await prisma.order.count()).toBe(2);
+    expect(ctx.jortt.invoices.map((i) => i.amountExclVatCents)).toEqual([7500, 7500]);
+  });
+
+  it('Jortt mislukt: bestelling op failed, opnieuw proberen lukt', async () => {
+    const { course } = await createCourse({ status: 'published' });
+    const p = await product({ name: 'ETF', type: 'one_time', price_cents: 36500 }, [{ grant_type: 'course', grant_id: course.id }]);
+    const u = await createUser();
+    ctx.jortt.failNext = 'Jortt plat';
+    await webhook({ id: 'evt_x', object: 'event', type: 'checkout.session.completed', data: { object: { id: 'cs_x', mode: 'payment', payment_status: 'paid', amount_total: 44165, created: 1798000000, metadata: { user_id: u.id, product_id: p.id } } } });
+    const o = await prisma.order.findFirstOrThrow();
+    expect(o).toMatchObject({ jortt_status: 'failed', jortt_error: 'Jortt plat' });
+    // de toegang is er wel
+    expect(await prisma.enrollment.count({ where: { user_id: u.id } })).toBe(1);
+    const res = await ctx.app.inject({ method: 'POST', url: `/v1/admin/orders/${o.id}/jortt`, headers: bearer(admin) });
+    expect(expectContract(res, 'adminSyncOrderToJortt', 200)).toMatchObject({ jortt_status: 'synced' });
+    const again = await ctx.app.inject({ method: 'POST', url: `/v1/admin/orders/${o.id}/jortt`, headers: bearer(admin) });
+    expectContract(again, 'adminSyncOrderToJortt', 409);
+  });
+
+  it('weigert een webhook zonder geldige handtekening', async () => {
+    const res = await ctx.app.inject({ method: 'POST', url: '/v1/webhooks/stripe', headers: { 'content-type': 'application/json', 'stripe-signature': 't=1,v1=nep' }, payload: '{}' });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('admin geeft handmatig toegang tot Wave Trade', async () => {
+    const u = await createUser();
+    const wt = await waveTrade();
+    const res = await ctx.app.inject({ method: 'POST', url: '/v1/admin/enrollments', headers: bearer(admin), payload: { user_id: u.id, target_type: 'software', target_id: wt.id } });
+    expect(expectContract(res, 'adminCreateEnrollment', 201)).toMatchObject({ target_title: 'Wave Trade software' });
+  });
+});
