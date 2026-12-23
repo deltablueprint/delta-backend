@@ -29,12 +29,21 @@ import { videoProviderFromConfig, type VideoProvider } from './lib/video/index.j
 import { videoWebhookRoutes } from './routes/video-webhooks.js';
 import { adminVideoRoutes } from './routes/admin-videos.js';
 import rateLimit from '@fastify/rate-limit';
+import { adminSalesRoutes } from './routes/admin-sales.js';
+import { shopRoutes, stripeWebhookRoutes } from './routes/shop.js';
+import { RealStripeGateway, type StripeGateway } from './lib/billing/stripe.js';
+import { RealJorttClient, type JorttClient } from './lib/billing/jortt.js';
 
-export async function buildApp(opts: { logger?: boolean; mailer?: Mailer; googleVerifier?: GoogleVerifier; rateLimit?: boolean; video?: VideoProvider | null } = {}) {
+export async function buildApp(opts: { logger?: boolean; mailer?: Mailer; googleVerifier?: GoogleVerifier; rateLimit?: boolean; video?: VideoProvider | null; stripe?: StripeGateway | null; jortt?: JorttClient | null } = {}) {
   const app = Fastify({ logger: opts.logger ?? { level: config.logLevel }, trustProxy: true });
   app.decorate('mailer', opts.mailer ?? new LogMailer(app.log));
   app.decorate('video', opts.video !== undefined ? opts.video : videoProviderFromConfig());
   app.decorate('googleVerifier', opts.googleVerifier ?? (config.googleClientId ? googleVerifier(config.googleClientId) : null));
+  app.decorate(
+    'stripe',
+    opts.stripe !== undefined ? opts.stripe : config.stripe.secretKey && config.stripe.webhookSecret ? new RealStripeGateway(config.stripe.secretKey, config.stripe.webhookSecret) : null,
+  );
+  app.decorate('jortt', opts.jortt !== undefined ? opts.jortt : config.jortt.clientId && config.jortt.clientSecret ? new RealJorttClient(config.jortt) : null);
 
   // Alleen routes met config.rateLimit worden beperkt (login, registratie, reset, Google).
   // Werkt per proces in geheugen; bij meerdere instanties een gedeelde store (Redis) instellen.
@@ -100,6 +109,9 @@ export async function buildApp(opts: { logger?: boolean; mailer?: Mailer; google
       await v1.register(certificateRoutes);
       await v1.register(adminCertificateRoutes);
       await v1.register(adminStatsRoutes);
+      await v1.register(adminSalesRoutes);
+      await v1.register(shopRoutes);
+      await v1.register(stripeWebhookRoutes);
       // Altijd als laatste: vult de rest van het contract met 501.
       await v1.register(notImplementedRoutes);
     },

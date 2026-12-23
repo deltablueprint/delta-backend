@@ -260,6 +260,17 @@ Zonder `GOOGLE_CLIENT_ID` geeft `/auth/google` een `501`; de frontend toont dan 
 
 ---
 
+### Verkopen: producten, Stripe en Jortt
+
+- **Producten** (`/admin/products`) hebben een prijs **excl. btw** (`price_cents`) en een `vat_percent` (standaard 21). De klant betaalt `price_incl_vat_cents`.
+  - `one_time` met `access_days` (bv. 365) geeft zoveel dagen toegang; zonder `access_days` levenslang.
+  - `subscription` met `billing_interval` month of year: toegang tot het einde van de betaalde periode, plus 3 dagen speling.
+- **Wat een product ontsluit** (`PUT /admin/products/{id}/grants`): een cursus, een leertraject, software (`tool`, met het id uit `GET /admin/software`) of `all_access`.
+- **Software** zoals Wave Trade is een eigen tabel; toegang is een enrollment met `target_type: software`. Zo staat alles wat een lid mag op één plek.
+- **Betalen:** `POST /checkout/sessions` geeft een Stripe Checkout-link. De webhook verwerkt `checkout.session.completed` (eenmalig) en `invoice.paid` (abonnement, ook verlengingen): hij maakt een bestelling (`orders`) en de inschrijvingen. Events mogen dubbel komen.
+- **Jortt:** na elke betaling maakt de backend in Jortt de klant aan (eerste keer) en een factuur met `already_paid`, en verstuurt die. Mislukt dat, dan staat de bestelling op `jortt_status: failed` met de fout; `POST /admin/orders/{id}/jortt` probeert opnieuw. De toegang hangt daar niet van af.
+- **Proefaanbod** uit het commerciële voorstel: `npm run seed:proef` (in productie `node dist/cli/seed-proef.js`). Drie cursussen met een lege proefstructuur, het leertraject Delta All-In en vijf producten. Opnieuw draaien slaat bestaande over.
+
 ## Online zetten (api.deltablueprint.nl)
 
 Voorstel: frontend op `deltablueprint.nl`, API op het subdomein **`api.deltablueprint.nl`**. De API laat standaard `https://deltablueprint.nl` en `https://www.deltablueprint.nl` toe via CORS (`CORS_ORIGINS`).

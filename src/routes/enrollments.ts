@@ -10,7 +10,7 @@ import { validateBody, validationProblem, type FieldError } from '../lib/validat
 type S = components['schemas'];
 
 const STATUSES: EnrollmentStatus[] = ['active', 'expired', 'revoked'];
-const TARGET_TYPES: EnrollmentTargetType[] = ['course', 'program'];
+const TARGET_TYPES: EnrollmentTargetType[] = ['course', 'program', 'software'];
 const SOURCES: EnrollmentSource[] = ['order', 'subscription', 'manual', 'free'];
 
 type Row = Enrollment & { user?: { first_name: string; last_name: string } };
@@ -25,11 +25,12 @@ const effectiveStatus = (e: Enrollment, now = new Date()): EnrollmentStatus =>
 /** Titels van de cursussen en leertrajecten waar de inschrijvingen naar wijzen. */
 async function targetTitles(rows: Enrollment[]) {
   const ids = (type: EnrollmentTargetType) => rows.filter((r) => r.target_type === type).map((r) => r.target_id);
-  const [courses, programs] = await Promise.all([
+  const [courses, programs, software] = await Promise.all([
     prisma.course.findMany({ where: { id: { in: ids('course') } }, select: { id: true, title: true } }),
     prisma.learningProgram.findMany({ where: { id: { in: ids('program') } }, select: { id: true, title: true } }),
+    prisma.software.findMany({ where: { id: { in: ids('software') } }, select: { id: true, name: true } }),
   ]);
-  return new Map([...courses, ...programs].map((t) => [t.id, t.title]));
+  return new Map([...courses, ...programs, ...software.map((x) => ({ id: x.id, title: x.name }))].map((t) => [t.id, t.title]));
 }
 
 export async function toEnrollments(rows: Row[]): Promise<S['Enrollment'][]> {
@@ -115,8 +116,14 @@ export const adminEnrollmentRoutes: FastifyPluginAsync = async (app) => {
       const target =
         b.target_type === 'course'
           ? await prisma.course.findUnique({ where: { id: b.target_id }, select: { id: true } })
-          : await prisma.learningProgram.findUnique({ where: { id: b.target_id }, select: { id: true } });
-      if (!target) errors.push({ field: 'target_id', message: b.target_type === 'course' ? 'Onbekende cursus.' : 'Onbekend leertraject.' });
+          : b.target_type === 'software'
+            ? await prisma.software.findUnique({ where: { id: b.target_id }, select: { id: true } })
+            : await prisma.learningProgram.findUnique({ where: { id: b.target_id }, select: { id: true } });
+      if (!target)
+        errors.push({
+          field: 'target_id',
+          message: b.target_type === 'course' ? 'Onbekende cursus.' : b.target_type === 'software' ? 'Onbekende software.' : 'Onbekend leertraject.',
+        });
       if (b.expires_at && new Date(b.expires_at) <= new Date())
         errors.push({ field: 'expires_at', message: 'Moet in de toekomst liggen.' });
       if (errors.length) return validationProblem(reply, errors);
