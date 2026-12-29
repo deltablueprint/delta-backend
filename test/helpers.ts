@@ -7,6 +7,8 @@ import { MemoryMailer } from '../src/lib/mailer.js';
 import { hashPassword } from '../src/lib/passwords.js';
 import { responseValidator, toFieldErrors } from '../src/lib/validation.js';
 import { fakeVideoProvider } from '../src/lib/video/index.js';
+import { FakeStripeGateway } from '../src/lib/billing/stripe.js';
+import { FakeJorttClient } from '../src/lib/billing/jortt.js';
 
 export const PASSWORD = 'correct-horse-battery';
 
@@ -14,15 +16,17 @@ export async function setupApp() {
   const mailer = new MemoryMailer();
   // Bunny Stream in het geheugen: `bunny.videos` is wat Bunny zou bewaren.
   const { provider: video, api: bunny } = fakeVideoProvider();
-  const app = await buildApp({ logger: false, mailer, video });
-  return { app, mailer, video, bunny };
+  const stripe = new FakeStripeGateway();
+  const jortt = new FakeJorttClient();
+  const app = await buildApp({ logger: false, mailer, video, stripe, jortt });
+  return { app, mailer, video, bunny, stripe, jortt };
 }
 
 export async function resetDb() {
   await prisma.$executeRawUnsafe(
     'TRUNCATE users, roles, investor_profiles, refresh_tokens, password_tokens, consents, user_profiles, user_roles, ' +
       'courses, modules, lessons, assets, lesson_attachments, course_investor_profiles, learning_programs, program_items, ' +
-      'enrollments, lesson_progress, course_progress, quizzes, questions, quiz_attempts, certificates, audit_log CASCADE',
+      'enrollments, lesson_progress, course_progress, quizzes, questions, quiz_attempts, certificates, audit_log, products, product_grants, orders CASCADE',
   );
 }
 

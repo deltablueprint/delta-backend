@@ -738,7 +738,13 @@ paths:
       tags: [shop]
       operationId: createCheckoutSession
       summary: Stripe Checkout starten voor een product
-      description: Stuur de gebruiker door naar `checkout_url`. Na betaling maakt de webhook de enrollment aan.
+      description: |
+        Met `embedded: true` (aanbevolen) krijg je een `client_secret` terug: toon daarmee het betaalformulier
+        van Stripe in je eigen pagina (Stripe Embedded Checkout, publishable key in de frontend). Zonder
+        `embedded` krijg je een `checkout_url` om naar door te sturen.
+        Na betaling maakt de webhook de inschrijvingen aan voor alles wat het product ontsluit, en zet de
+        factuur in Jortt. Bij `payment_plan` quarter of month betaalt de klant de eerste termijn direct en
+        worden de volgende via SEPA-incasso afgeschreven. 503 als Stripe niet ingesteld is.
       requestBody:
         required: true
         content:
@@ -752,6 +758,7 @@ paths:
               schema: { $ref: '#/components/schemas/CheckoutSession' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
   # ---------------------------------------------------------------- tools
   /me/saved-calculations:
@@ -1703,6 +1710,74 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationError' }
 
+  /admin/software:
+    get:
+      tags: [admin-sales]
+      operationId: adminListSoftware
+      summary: Softwarepakketten waar je toegang toe kunt geven (zoals Wave Trade)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Software' }
+
+  # ---- bestellingen
+  /admin/orders:
+    get:
+      tags: [admin-sales]
+      operationId: adminListOrders
+      summary: Betalingen via Stripe, met de status in Jortt
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - in: query
+          name: user_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: product_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: jortt_status
+          schema: { $ref: '#/components/schemas/JorttStatus' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/PageEnvelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Order' }
+  /admin/orders/{id}/jortt:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [admin-sales]
+      operationId: adminSyncOrderToJortt
+      summary: Factuur (opnieuw) naar Jortt zetten
+      description: Voor een bestelling met jortt_status pending of failed. Een bestelling die al in Jortt staat, geeft 409.
+      responses:
+        '200':
+          description: Doorgezet (of opnieuw mislukt; zie jortt_status).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
   # ---- enrollments
   /admin/enrollments:
     get:
@@ -2131,7 +2206,11 @@ components:
     ProductType: { type: string, enum: [one_time, subscription, free], example: subscription }
     BillingInterval: { type: [string, 'null'], enum: [month, year, null], example: year }
     GrantType: { type: string, enum: [course, program, collection, tool, all_access], example: all_access }
-    EnrollmentTargetType: { type: string, enum: [course, program], example: program }
+    EnrollmentTargetType:
+      type: string
+      enum: [course, program, software]
+      description: '`software` is toegang tot een softwarepakket zoals Wave Trade; `target_id` is dan het id uit `GET /admin/software`.'
+      example: program
     EnrollmentSource: { type: string, enum: [order, subscription, manual, free], example: subscription }
     EnrollmentStatus: { type: string, enum: [active, expired, revoked], example: active }
     LessonProgressStatus: { type: string, enum: [started, completed], example: completed }
@@ -2603,7 +2682,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         grant_type: { $ref: '#/components/schemas/GrantType' }
-        grant_id: { type: [string, 'null'], format: uuid, description: null bij all_access. }
+        grant_id: { type: [string, 'null'], format: uuid, description: 'null bij all_access. Bij `tool` het id van het softwarepakket (`GET /admin/software`).' }
         grant_title: { type: [string, 'null'], example: Alle cursussen en trajecten }
     ProductGrantInput:
       type: object
@@ -2611,19 +2690,53 @@ components:
       properties:
         grant_type: { $ref: '#/components/schemas/GrantType' }
         grant_id: { type: [string, 'null'], format: uuid }
+    PaymentPlan:
+      type: string
+      enum: [year, quarter, month]
+      description: |
+        Hoe een jaarabonnement betaald wordt: in 1x, in 4 termijnen per kwartaal of in 12 termijnen per maand.
+        Kwartaal en maand gaan via automatische incasso. De klant zit 1 jaar vast; daarna loopt het abonnement
+        per maand door en is het maandelijks opzegbaar.
+      example: month
+    PaymentPlanOption:
+      type: object
+      required: [plan, installments, amount_incl_vat_cents, total_incl_vat_cents, direct_debit]
+      properties:
+        plan: { $ref: '#/components/schemas/PaymentPlan' }
+        installments: { type: integer, enum: [1, 4, 12], description: Aantal betalingen in het eerste jaar. }
+        amount_incl_vat_cents: { type: integer, description: 'Bedrag per termijn, incl. btw.', example: 12604 }
+        total_incl_vat_cents: { type: integer, description: 'Totaal over het eerste jaar, incl. btw.', example: 151248 }
+        direct_debit: { type: boolean, description: De volgende termijnen worden automatisch geïncasseerd. }
     Product:
       type: object
-      required: [id, name, type, price_cents, currency, billing_interval, is_active, grants]
+      required: [id, name, type, price_cents, vat_percent, price_incl_vat_cents, currency, billing_interval, access_days, installments_allowed, payment_plans, is_active, grants]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, example: All-access jaarabonnement }
         description: { type: [string, 'null'] }
         type: { $ref: '#/components/schemas/ProductType' }
-        price_cents: { type: integer, minimum: 0, example: 29900 }
+        price_cents: { type: integer, minimum: 0, description: 'Prijs excl. btw, in eurocent.', example: 36500 }
+        vat_percent: { type: integer, minimum: 0, maximum: 100, description: 'Btw-percentage bovenop price_cents.', example: 21 }
+        price_incl_vat_cents: { type: integer, minimum: 0, readOnly: true, description: 'Wat de klant betaalt, incl. btw.', example: 44165 }
         currency: { type: string, enum: [EUR], example: EUR }
         billing_interval: { $ref: '#/components/schemas/BillingInterval' }
+        access_days:
+          type: [integer, 'null']
+          minimum: 1
+          description: |
+            Enkel voor `one_time`: hoe lang de toegang na betaling geldt, in dagen. null is levenslang.
+            Bij `subscription` loopt de toegang tot het einde van de betaalde periode.
+          example: 365
+        installments_allowed:
+          type: boolean
+          description: Alleen bij een jaarabonnement. De klant mag ook per kwartaal of per maand betalen.
+        payment_plans:
+          type: array
+          readOnly: true
+          description: De betaalkeuzes met bedragen. Leeg als het product geen keuze heeft.
+          items: { $ref: '#/components/schemas/PaymentPlanOption' }
         is_active: { type: boolean, example: true }
-        stripe_price_id: { type: [string, 'null'], description: Enkel in /admin., example: price_1Q2w3E }
+        stripe_price_id: { type: [string, 'null'], description: 'Enkel in /admin. Leeg: de backend maakt de prijs zelf aan in Checkout.', example: price_1Q2w3E }
         grants:
           type: array
           items: { $ref: '#/components/schemas/ProductGrant' }
@@ -2633,9 +2746,12 @@ components:
         name: { type: string }
         description: { type: [string, 'null'] }
         type: { $ref: '#/components/schemas/ProductType' }
-        price_cents: { type: integer, minimum: 0 }
+        price_cents: { type: integer, minimum: 0, description: Excl. btw. }
+        vat_percent: { type: integer, minimum: 0, maximum: 100 }
         currency: { type: string, enum: [EUR] }
         billing_interval: { $ref: '#/components/schemas/BillingInterval' }
+        access_days: { type: [integer, 'null'], minimum: 1 }
+        installments_allowed: { type: boolean }
         is_active: { type: boolean }
         stripe_price_id: { type: [string, 'null'] }
     CheckoutSessionRequest:
@@ -2643,14 +2759,74 @@ components:
       required: [product_id, success_url, cancel_url]
       properties:
         product_id: { type: string, format: uuid }
-        success_url: { type: string, format: uri, example: 'https://deltablueprint.nl/bedankt' }
-        cancel_url: { type: string, format: uri, example: 'https://deltablueprint.nl/aanbod' }
+        success_url:
+          type: string
+          format: uri
+          description: Waar de klant na betaling heen gaat. Bij embedded de terugkeer-url (na iDEAL of Bancontact).
+          example: 'https://dashboard.deltablueprint.nl/bedankt'
+        cancel_url: { type: string, format: uri, description: Alleen zonder embedded., example: 'https://dashboard.deltablueprint.nl/aanbod' }
+        embedded: { type: boolean, description: 'Betaalformulier in de eigen pagina (client_secret) in plaats van een doorverwijzing.', example: true }
+        payment_plan:
+          allOf: [{ $ref: '#/components/schemas/PaymentPlan' }]
+          description: Standaard year. quarter en month alleen als het product installments_allowed heeft; anders 422.
+        waive_withdrawal:
+          type: boolean
+          description: |
+            De klant stemt in met directe toegang en erkent dat hij daarmee zijn bedenktijd van 14 dagen
+            verliest (digitale inhoud). Verplicht true bij een betaald product; anders 422. Wordt met tijdstip
+            bij de bestelling bewaard.
+          example: true
     CheckoutSession:
       type: object
-      required: [session_id, checkout_url]
+      required: [session_id, checkout_url, client_secret]
       properties:
         session_id: { type: string, example: cs_test_a1b2c3 }
-        checkout_url: { type: string, format: uri, example: 'https://checkout.stripe.com/c/pay/cs_test_a1b2c3' }
+        checkout_url: { type: [string, 'null'], format: uri, description: Alleen zonder embedded., example: 'https://checkout.stripe.com/c/pay/cs_test_a1b2c3' }
+        client_secret: { type: [string, 'null'], description: Alleen bij embedded; voor Stripe Embedded Checkout in de frontend., example: cs_test_a1b2c3_secret_x }
+    Software:
+      type: object
+      required: [id, code, name]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, example: wave-trade }
+        name: { type: string, example: Wave Trade software }
+        url: { type: [string, 'null'], format: uri, example: 'https://app.deltablueprint.nl' }
+    OrderStatus: { type: string, enum: [paid, refunded], example: paid }
+    JorttStatus:
+      type: string
+      enum: [pending, synced, failed, skipped]
+      description: |
+        pending: nog niet doorgezet. synced: factuur staat in Jortt. failed: doorzetten mislukte (zie `jortt_error`,
+        opnieuw proberen kan). skipped: Jortt is niet ingesteld of het bedrag is 0.
+      example: synced
+    Order:
+      type: object
+      required: [id, user_id, user_name, user_email, product_id, product_name, status, amount_excl_vat_cents, vat_cents, amount_incl_vat_cents, currency, paid_at, period_end, jortt_status, jortt_invoice_id, jortt_error, created_at]
+      description: Eén betaling via Stripe (een aankoop of een verlenging van een abonnement).
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        user_name: { type: string, example: Lotte Peeters }
+        user_email: { type: string, format: email }
+        product_id: { type: [string, 'null'], format: uuid }
+        product_name: { type: string, example: ETF Beleggen }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        amount_excl_vat_cents: { type: integer, example: 36500 }
+        vat_cents: { type: integer, example: 7665 }
+        amount_incl_vat_cents: { type: integer, example: 44165 }
+        currency: { type: string, enum: [EUR] }
+        paid_at: { type: string, format: date-time }
+        period_end: { type: [string, 'null'], format: date-time, description: Tot wanneer deze betaling toegang geeft; null is levenslang. }
+        stripe_checkout_session_id: { type: [string, 'null'] }
+        stripe_invoice_id: { type: [string, 'null'] }
+        withdrawal_waived_at: { type: [string, 'null'], format: date-time, description: Wanneer de klant afstand deed van de bedenktijd (bij het afrekenen). }
+        payment_plan:
+          oneOf: [{ $ref: '#/components/schemas/PaymentPlan' }, { type: 'null' }]
+          description: Hoe de klant betaalt (bij een jaarabonnement).
+        jortt_status: { $ref: '#/components/schemas/JorttStatus' }
+        jortt_invoice_id: { type: [string, 'null'], format: uuid }
+        jortt_error: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
     Subscription:
       type: object
       required: [id, product, status, current_period_end]

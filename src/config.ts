@@ -49,6 +49,19 @@ export const config = {
   rateLimitEnabled: (env.RATE_LIMIT_ENABLED ?? 'true') !== 'false',
   // Client-ID van de Google OAuth-client (niet geheim). Leeg: inloggen met Google staat uit.
   googleClientId: env.GOOGLE_CLIENT_ID?.trim() || null,
+  // Stripe. Leeg: betalen staat uit (checkout geeft 503).
+  stripe: {
+    secretKey: env.STRIPE_SECRET_KEY?.trim() ?? '',
+    webhookSecret: env.STRIPE_WEBHOOK_SECRET?.trim() ?? '',
+  },
+  // Jortt (boekhouding). Leeg: facturen krijgen jortt_status skipped.
+  jortt: {
+    clientId: env.JORTT_CLIENT_ID?.trim() ?? '',
+    clientSecret: env.JORTT_CLIENT_SECRET?.trim() ?? '',
+    organizationId: env.JORTT_ORGANIZATION_ID?.trim() || undefined,
+    tradenameId: env.JORTT_TRADENAME_ID?.trim() || undefined,
+    sendMethod: (env.JORTT_SEND_METHOD?.trim() === 'self' ? 'self' : 'email') as 'email' | 'self',
+  },
 };
 
 if (config.nodeEnv === 'production' && config.jwtSecret === 'dev-only-change-me') {

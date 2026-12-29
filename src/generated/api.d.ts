@@ -598,7 +598,12 @@ export interface paths {
         put?: never;
         /**
          * Stripe Checkout starten voor een product
-         * @description Stuur de gebruiker door naar `checkout_url`. Na betaling maakt de webhook de enrollment aan.
+         * @description Met `embedded: true` (aanbevolen) krijg je een `client_secret` terug: toon daarmee het betaalformulier
+         *     van Stripe in je eigen pagina (Stripe Embedded Checkout, publishable key in de frontend). Zonder
+         *     `embedded` krijg je een `checkout_url` om naar door te sturen.
+         *     Na betaling maakt de webhook de inschrijvingen aan voor alles wat het product ontsluit, en zet de
+         *     factuur in Jortt. Bij `payment_plan` quarter of month betaalt de klant de eerste termijn direct en
+         *     worden de volgende via SEPA-incasso afgeschreven. 503 als Stripe niet ingesteld is.
          */
         post: operations["createCheckoutSession"];
         delete?: never;
@@ -1190,6 +1195,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/software": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Softwarepakketten waar je toegang toe kunt geven (zoals Wave Trade) */
+        get: operations["adminListSoftware"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Betalingen via Stripe, met de status in Jortt */
+        get: operations["adminListOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/orders/{id}/jortt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Factuur (opnieuw) naar Jortt zetten
+         * @description Voor een bestelling met jortt_status pending of failed. Een bestelling die al in Jortt staat, geeft 409.
+         */
+        post: operations["adminSyncOrderToJortt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/enrollments": {
         parameters: {
             query?: never;
@@ -1464,10 +1525,11 @@ export interface components {
          */
         GrantType: "course" | "program" | "collection" | "tool" | "all_access";
         /**
+         * @description `software` is toegang tot een softwarepakket zoals Wave Trade; `target_id` is dan het id uit `GET /admin/software`.
          * @example program
          * @enum {string}
          */
-        EnrollmentTargetType: "course" | "program";
+        EnrollmentTargetType: "course" | "program" | "software";
         /**
          * @example subscription
          * @enum {string}
@@ -2019,7 +2081,7 @@ export interface components {
             grant_type: components["schemas"]["GrantType"];
             /**
              * Format: uuid
-             * @description null bij all_access.
+             * @description null bij all_access. Bij `tool` het id van het softwarepakket (`GET /admin/software`).
              */
             grant_id: string | null;
             /** @example Alle cursussen en trajecten */
@@ -2030,6 +2092,34 @@ export interface components {
             /** Format: uuid */
             grant_id?: string | null;
         };
+        /**
+         * @description Hoe een jaarabonnement betaald wordt: in 1x, in 4 termijnen per kwartaal of in 12 termijnen per maand.
+         *     Kwartaal en maand gaan via automatische incasso. De klant zit 1 jaar vast; daarna loopt het abonnement
+         *     per maand door en is het maandelijks opzegbaar.
+         * @example month
+         * @enum {string}
+         */
+        PaymentPlan: "year" | "quarter" | "month";
+        PaymentPlanOption: {
+            plan: components["schemas"]["PaymentPlan"];
+            /**
+             * @description Aantal betalingen in het eerste jaar.
+             * @enum {integer}
+             */
+            installments: 1 | 4 | 12;
+            /**
+             * @description Bedrag per termijn, incl. btw.
+             * @example 12604
+             */
+            amount_incl_vat_cents: number;
+            /**
+             * @description Totaal over het eerste jaar, incl. btw.
+             * @example 151248
+             */
+            total_incl_vat_cents: number;
+            /** @description De volgende termijnen worden automatisch geïncasseerd. */
+            direct_debit: boolean;
+        };
         Product: {
             /** Format: uuid */
             id: string;
@@ -2037,18 +2127,41 @@ export interface components {
             name: string;
             description?: string | null;
             type: components["schemas"]["ProductType"];
-            /** @example 29900 */
+            /**
+             * @description Prijs excl. btw, in eurocent.
+             * @example 36500
+             */
             price_cents: number;
+            /**
+             * @description Btw-percentage bovenop price_cents.
+             * @example 21
+             */
+            vat_percent: number;
+            /**
+             * @description Wat de klant betaalt, incl. btw.
+             * @example 44165
+             */
+            readonly price_incl_vat_cents: number;
             /**
              * @example EUR
              * @enum {string}
              */
             currency: "EUR";
             billing_interval: components["schemas"]["BillingInterval"];
+            /**
+             * @description Enkel voor `one_time`: hoe lang de toegang na betaling geldt, in dagen. null is levenslang.
+             *     Bij `subscription` loopt de toegang tot het einde van de betaalde periode.
+             * @example 365
+             */
+            access_days: number | null;
+            /** @description Alleen bij een jaarabonnement. De klant mag ook per kwartaal of per maand betalen. */
+            installments_allowed: boolean;
+            /** @description De betaalkeuzes met bedragen. Leeg als het product geen keuze heeft. */
+            readonly payment_plans: components["schemas"]["PaymentPlanOption"][];
             /** @example true */
             is_active: boolean;
             /**
-             * @description Enkel in /admin.
+             * @description Enkel in /admin. Leeg: de backend maakt de prijs zelf aan in Checkout.
              * @example price_1Q2w3E
              */
             stripe_price_id?: string | null;
@@ -2058,10 +2171,14 @@ export interface components {
             name?: string;
             description?: string | null;
             type?: components["schemas"]["ProductType"];
+            /** @description Excl. btw. */
             price_cents?: number;
+            vat_percent?: number;
             /** @enum {string} */
             currency?: "EUR";
             billing_interval?: components["schemas"]["BillingInterval"];
+            access_days?: number | null;
+            installments_allowed?: boolean;
             is_active?: boolean;
             stripe_price_id?: string | null;
         };
@@ -2070,23 +2187,116 @@ export interface components {
             product_id: string;
             /**
              * Format: uri
-             * @example https://deltablueprint.nl/bedankt
+             * @description Waar de klant na betaling heen gaat. Bij embedded de terugkeer-url (na iDEAL of Bancontact).
+             * @example https://dashboard.deltablueprint.nl/bedankt
              */
             success_url: string;
             /**
              * Format: uri
-             * @example https://deltablueprint.nl/aanbod
+             * @description Alleen zonder embedded.
+             * @example https://dashboard.deltablueprint.nl/aanbod
              */
             cancel_url: string;
+            /**
+             * @description Betaalformulier in de eigen pagina (client_secret) in plaats van een doorverwijzing.
+             * @example true
+             */
+            embedded?: boolean;
+            /** @description Standaard year. quarter en month alleen als het product installments_allowed heeft; anders 422. */
+            payment_plan?: components["schemas"]["PaymentPlan"];
+            /**
+             * @description De klant stemt in met directe toegang en erkent dat hij daarmee zijn bedenktijd van 14 dagen
+             *     verliest (digitale inhoud). Verplicht true bij een betaald product; anders 422. Wordt met tijdstip
+             *     bij de bestelling bewaard.
+             * @example true
+             */
+            waive_withdrawal?: boolean;
         };
         CheckoutSession: {
             /** @example cs_test_a1b2c3 */
             session_id: string;
             /**
              * Format: uri
+             * @description Alleen zonder embedded.
              * @example https://checkout.stripe.com/c/pay/cs_test_a1b2c3
              */
-            checkout_url: string;
+            checkout_url: string | null;
+            /**
+             * @description Alleen bij embedded; voor Stripe Embedded Checkout in de frontend.
+             * @example cs_test_a1b2c3_secret_x
+             */
+            client_secret: string | null;
+        };
+        Software: {
+            /** Format: uuid */
+            id: string;
+            /** @example wave-trade */
+            code: string;
+            /** @example Wave Trade software */
+            name: string;
+            /**
+             * Format: uri
+             * @example https://app.deltablueprint.nl
+             */
+            url?: string | null;
+        };
+        /**
+         * @example paid
+         * @enum {string}
+         */
+        OrderStatus: "paid" | "refunded";
+        /**
+         * @description pending: nog niet doorgezet. synced: factuur staat in Jortt. failed: doorzetten mislukte (zie `jortt_error`,
+         *     opnieuw proberen kan). skipped: Jortt is niet ingesteld of het bedrag is 0.
+         * @example synced
+         * @enum {string}
+         */
+        JorttStatus: "pending" | "synced" | "failed" | "skipped";
+        /** @description Eén betaling via Stripe (een aankoop of een verlenging van een abonnement). */
+        Order: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            /** @example Lotte Peeters */
+            user_name: string;
+            /** Format: email */
+            user_email: string;
+            /** Format: uuid */
+            product_id: string | null;
+            /** @example ETF Beleggen */
+            product_name: string;
+            status: components["schemas"]["OrderStatus"];
+            /** @example 36500 */
+            amount_excl_vat_cents: number;
+            /** @example 7665 */
+            vat_cents: number;
+            /** @example 44165 */
+            amount_incl_vat_cents: number;
+            /** @enum {string} */
+            currency: "EUR";
+            /** Format: date-time */
+            paid_at: string;
+            /**
+             * Format: date-time
+             * @description Tot wanneer deze betaling toegang geeft; null is levenslang.
+             */
+            period_end: string | null;
+            stripe_checkout_session_id?: string | null;
+            stripe_invoice_id?: string | null;
+            /**
+             * Format: date-time
+             * @description Wanneer de klant afstand deed van de bedenktijd (bij het afrekenen).
+             */
+            withdrawal_waived_at?: string | null;
+            /** @description Hoe de klant betaalt (bij een jaarabonnement). */
+            payment_plan?: components["schemas"]["PaymentPlan"] | null;
+            jortt_status: components["schemas"]["JorttStatus"];
+            /** Format: uuid */
+            jortt_invoice_id: string | null;
+            jortt_error: string | null;
+            /** Format: date-time */
+            created_at: string;
         };
         Subscription: {
             /** Format: uuid */
@@ -3735,6 +3945,7 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             422: components["responses"]["ValidationError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     listSavedCalculations: {
@@ -5061,6 +5272,84 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             422: components["responses"]["ValidationError"];
+        };
+    };
+    adminListSoftware: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Software"][];
+                    };
+                };
+            };
+        };
+    };
+    adminListOrders: {
+        parameters: {
+            query?: {
+                /** @description Paginanummer, vanaf 1. */
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                /** @description Veldnaam, met `-` ervoor voor aflopend. Bv. `-created_at`. */
+                sort?: components["parameters"]["Sort"];
+                user_id?: string;
+                product_id?: string;
+                jortt_status?: components["schemas"]["JorttStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageEnvelope"] & {
+                        data?: components["schemas"]["Order"][];
+                    };
+                };
+            };
+        };
+    };
+    adminSyncOrderToJortt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Doorgezet (of opnieuw mislukt; zie jortt_status). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     adminListEnrollments: {

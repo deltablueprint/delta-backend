@@ -27,6 +27,10 @@ declare module 'fastify' {
     video: import('./video/provider.js').VideoProvider | null;
     /** null als GOOGLE_CLIENT_ID niet gezet is. */
     googleVerifier: import('./google.js').GoogleVerifier | null;
+    /** null als STRIPE_SECRET_KEY of STRIPE_WEBHOOK_SECRET niet gezet is. */
+    stripe: import('./billing/stripe.js').StripeGateway | null;
+    /** null als JORTT_CLIENT_ID of JORTT_CLIENT_SECRET niet gezet is. */
+    jortt: import('./billing/jortt.js').JorttClient | null;
   }
 }
 

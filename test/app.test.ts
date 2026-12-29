@@ -19,10 +19,10 @@ describe('app', async () => {
   });
 
   it('geeft 501 als problem+json voor wat nog niet gebouwd is', async () => {
-    const res = await app.inject({ method: 'GET', url: '/v1/products' });
+    const res = await app.inject({ method: 'GET', url: '/v1/me/saved-calculations', headers: {} });
     expect(res.statusCode).toBe(501);
     expect(res.headers['content-type']).toContain('application/problem+json');
-    expect(res.json()).toMatchObject({ status: 501, operation_id: 'listProducts' });
+    expect(res.json()).toMatchObject({ status: 501, operation_id: 'listSavedCalculations' });
   });
 
   it('vraagt login voor elk gebouwd endpoint dat in het contract login vraagt', async () => {

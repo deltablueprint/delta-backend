@@ -91,6 +91,13 @@ enum BillingInterval {
   year
 }
 
+// Hoe de klant een jaarabonnement betaalt: in 1x, per kwartaal of per maand.
+enum PaymentPlan {
+  year
+  quarter
+  month
+}
+
 enum GrantType {
   course
   program
@@ -102,6 +109,19 @@ enum GrantType {
 enum EnrollmentTargetType {
   course
   program
+  software
+}
+
+enum OrderStatus {
+  paid
+  refunded
+}
+
+enum JorttStatus {
+  pending
+  synced
+  failed
+  skipped
 }
 
 enum EnrollmentSource {
@@ -130,20 +150,23 @@ enum QuestionType {
 // ---------------------------------------------------------------- 1. gebruikers en profielen
 
 model User {
-  id                String     @id @default(uuid()) @db.Uuid
-  email             String     @unique
-  password_hash     String?
+  id                 String     @id @default(uuid()) @db.Uuid
+  email              String     @unique
+  password_hash      String?
   // Google-account (claim `sub`), als de gebruiker met Google inlogt.
-  google_sub        String?    @unique
+  google_sub         String?    @unique
   // Wanneer bewezen is dat de gebruiker het e-mailadres bezit (resetlink gebruikt of Google-login).
-  email_verified_at DateTime?
-  first_name        String
-  last_name         String
-  locale            String     @default("nl")
-  status            UserStatus @default(active)
-  last_login_at     DateTime?
-  created_at        DateTime   @default(now())
-  updated_at        DateTime   @updatedAt
+  email_verified_at  DateTime?
+  first_name         String
+  last_name          String
+  locale             String     @default("nl")
+  status             UserStatus @default(active)
+  last_login_at      DateTime?
+  // Koppelingen met Stripe en Jortt, gezet bij de eerste betaling.
+  stripe_customer_id String?    @unique
+  jortt_customer_id  String?
+  created_at         DateTime   @default(now())
+  updated_at         DateTime   @updatedAt
 
   roles           UserRole[]
   profile         UserProfile?
@@ -156,6 +179,7 @@ model User {
   quiz_attempts   QuizAttempt[]
   certificates    Certificate[]
   audit_actions   AuditLog[]
+  orders          Order[]
 
   @@map("users")
 }
@@ -399,20 +423,71 @@ model ProgramItem {
 // ---------------------------------------------------------------- 3. toegang en verkoop
 
 model Product {
-  id               String           @id @default(uuid()) @db.Uuid
-  name             String
-  description      String?
-  type             ProductType
-  price_cents      Int              @default(0)
-  currency         String           @default("EUR")
-  billing_interval BillingInterval?
-  stripe_price_id  String?
-  is_active        Boolean          @default(true)
-  created_at       DateTime         @default(now())
-  updated_at       DateTime         @updatedAt
-  grants           ProductGrant[]
+  id                   String           @id @default(uuid()) @db.Uuid
+  name                 String
+  description          String?
+  type                 ProductType
+  // Excl. btw.
+  price_cents          Int              @default(0)
+  vat_percent          Int              @default(21)
+  currency             String           @default("EUR")
+  billing_interval     BillingInterval?
+  // Enkel voor one_time: dagen toegang na betaling; null is levenslang.
+  access_days          Int?
+  // Alleen bij een jaarabonnement: de klant mag ook per kwartaal of per maand betalen (automatische incasso).
+  installments_allowed Boolean          @default(false)
+  stripe_price_id      String?
+  is_active            Boolean          @default(true)
+  created_at           DateTime         @default(now())
+  updated_at           DateTime         @updatedAt
+  grants               ProductGrant[]
+  orders               Order[]
 
   @@map("products")
+}
+
+// Een softwarepakket waar je toegang toe kunt verkopen of geven, zoals Wave Trade.
+// Toegang is een enrollment met target_type software.
+model Software {
+  id         String   @id @default(uuid()) @db.Uuid
+  code       String   @unique
+  name       String
+  url        String?
+  created_at DateTime @default(now())
+
+  @@map("software")
+}
+
+// Eén betaling via Stripe: een aankoop of een verlenging van een abonnement.
+model Order {
+  id                         String       @id @default(uuid()) @db.Uuid
+  user_id                    String       @db.Uuid
+  product_id                 String?      @db.Uuid
+  product_name               String
+  status                     OrderStatus  @default(paid)
+  amount_excl_vat_cents      Int
+  vat_cents                  Int
+  amount_incl_vat_cents      Int
+  vat_percent                Int
+  currency                   String       @default("EUR")
+  paid_at                    DateTime
+  period_end                 DateTime?
+  stripe_checkout_session_id String?      @unique
+  stripe_invoice_id          String?      @unique
+  stripe_subscription_id     String?
+  withdrawal_waived_at       DateTime?
+  payment_plan               PaymentPlan?
+  jortt_status               JorttStatus  @default(pending)
+  jortt_invoice_id           String?
+  jortt_error                String?
+  created_at                 DateTime     @default(now())
+  updated_at                 DateTime     @updatedAt
+  user                       User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  product                    Product?     @relation(fields: [product_id], references: [id], onDelete: SetNull)
+
+  @@index([user_id])
+  @@index([stripe_subscription_id])
+  @@map("orders")
 }
 
 model ProductGrant {

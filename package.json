@@ -22,7 +22,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
     "check": "npm run lint:api && npm run typecheck && npm test",
-    "admin:create": "tsx --env-file-if-exists=.env src/cli/create-admin.ts"
+    "admin:create": "tsx --env-file-if-exists=.env src/cli/create-admin.ts",
+    "seed:proef": "tsx --env-file-if-exists=.env src/cli/seed-proef.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
@@ -38,6 +39,7 @@
     "fastify-plugin": "^6.0.1",
     "google-auth-library": "^11.4.1",
     "pdf-lib": "^1.17.1",
+    "stripe": "^19.3.0",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
