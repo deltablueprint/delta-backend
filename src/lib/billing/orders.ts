@@ -101,6 +101,7 @@ export function toOrder(o: Order & { user: { first_name: string; last_name: stri
     period_end: o.period_end?.toISOString() ?? null,
     stripe_checkout_session_id: o.stripe_checkout_session_id,
     stripe_invoice_id: o.stripe_invoice_id,
+    withdrawal_waived_at: o.withdrawal_waived_at?.toISOString() ?? null,
     jortt_status: o.jortt_status,
     jortt_invoice_id: o.jortt_invoice_id,
     jortt_error: o.jortt_error,

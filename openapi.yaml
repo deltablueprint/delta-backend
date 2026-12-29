@@ -2731,6 +2731,13 @@ components:
         product_id: { type: string, format: uuid }
         success_url: { type: string, format: uri, example: 'https://deltablueprint.nl/bedankt' }
         cancel_url: { type: string, format: uri, example: 'https://deltablueprint.nl/aanbod' }
+        waive_withdrawal:
+          type: boolean
+          description: |
+            De klant stemt in met directe toegang en erkent dat hij daarmee zijn bedenktijd van 14 dagen
+            verliest (digitale inhoud). Verplicht true bij een betaald product; anders 422. Wordt met tijdstip
+            bij de bestelling bewaard.
+          example: true
     CheckoutSession:
       type: object
       required: [session_id, checkout_url]
@@ -2773,6 +2780,7 @@ components:
         period_end: { type: [string, 'null'], format: date-time, description: Tot wanneer deze betaling toegang geeft; null is levenslang. }
         stripe_checkout_session_id: { type: [string, 'null'] }
         stripe_invoice_id: { type: [string, 'null'] }
+        withdrawal_waived_at: { type: [string, 'null'], format: date-time, description: Wanneer de klant afstand deed van de bedenktijd (bij het afrekenen). }
         jortt_status: { $ref: '#/components/schemas/JorttStatus' }
         jortt_invoice_id: { type: [string, 'null'], format: uuid }
         jortt_error: { type: [string, 'null'] }

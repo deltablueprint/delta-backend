@@ -77,13 +77,15 @@ describe('kopen', () => {
     const u = await createUser({ email: 'koper@example.com' });
     const t = (await login(ctx.app, u.email)).access_token;
 
-    const co = await ctx.app.inject({ method: 'POST', url: '/v1/checkout/sessions', headers: bearer(t), payload: { product_id: p.id, success_url: 'https://dashboard.deltablueprint.nl/bedankt', cancel_url: 'https://dashboard.deltablueprint.nl/aanbod' } });
+    const co = await ctx.app.inject({ method: 'POST', url: '/v1/checkout/sessions', headers: bearer(t), payload: { product_id: p.id, success_url: 'https://dashboard.deltablueprint.nl/bedankt', cancel_url: 'https://dashboard.deltablueprint.nl/aanbod', waive_withdrawal: true } });
     const s = expectContract(co, 'createCheckoutSession', 201);
+    const meta = ctx.stripe.sessions[0].metadata;
+    expect(meta.withdrawal_waived_at).toBeTruthy();
     expect(ctx.stripe.sessions[0]).toMatchObject({ mode: 'payment', unitAmountInclVat: 151250, customerEmail: 'koper@example.com' });
 
     const event = {
       id: 'evt_1', object: 'event', type: 'checkout.session.completed',
-      data: { object: { id: s.session_id, object: 'checkout.session', mode: 'payment', payment_status: 'paid', amount_total: 151250, created: 1798000000, customer: 'cus_1', metadata: { user_id: u.id, product_id: p.id } } },
+      data: { object: { id: s.session_id, object: 'checkout.session', mode: 'payment', payment_status: 'paid', amount_total: 151250, created: 1798000000, customer: 'cus_1', metadata: meta } },
     };
     expect((await webhook(event)).statusCode).toBe(204);
     expect((await webhook(event)).statusCode).toBe(204); // tweede keer: niets dubbel
@@ -99,6 +101,7 @@ describe('kopen', () => {
 
     const orders = await ctx.app.inject({ method: 'GET', url: '/v1/admin/orders', headers: bearer(admin) });
     const ob = expectContract(orders, 'adminListOrders', 200);
+    expect(ob.data[0].withdrawal_waived_at).toBeTruthy();
     expect(ob.data[0]).toMatchObject({ amount_incl_vat_cents: 151250, vat_cents: 26250, jortt_status: 'synced', user_email: 'koper@example.com' });
   });
 
@@ -135,6 +138,15 @@ describe('kopen', () => {
     expect(expectContract(res, 'adminSyncOrderToJortt', 200)).toMatchObject({ jortt_status: 'synced' });
     const again = await ctx.app.inject({ method: 'POST', url: `/v1/admin/orders/${o.id}/jortt`, headers: bearer(admin) });
     expectContract(again, 'adminSyncOrderToJortt', 409);
+  });
+
+  it('checkout zonder afstand van bedenktijd geeft 422', async () => {
+    const { course } = await createCourse({ status: 'published' });
+    const p = await product({ name: 'X', type: 'one_time', price_cents: 1000 }, [{ grant_type: 'course', grant_id: course.id }]);
+    const u = await createUser();
+    const t = (await login(ctx.app, u.email)).access_token;
+    const res = await ctx.app.inject({ method: 'POST', url: '/v1/checkout/sessions', headers: bearer(t), payload: { product_id: p.id, success_url: 'https://a.nl/x', cancel_url: 'https://a.nl/y' } });
+    expectContract(res, 'createCheckoutSession', 422);
   });
 
   it('weigert een webhook zonder geldige handtekening', async () => {

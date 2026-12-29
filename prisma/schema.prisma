@@ -466,6 +466,7 @@ model Order {
   stripe_checkout_session_id String?     @unique
   stripe_invoice_id          String?     @unique
   stripe_subscription_id     String?
+  withdrawal_waived_at       DateTime?
   jortt_status               JorttStatus @default(pending)
   jortt_invoice_id           String?
   jortt_error                String?

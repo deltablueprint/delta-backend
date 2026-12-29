@@ -12,6 +12,11 @@ type S = components['schemas'];
 
 const DAY = 86_400_000;
 
+const waivedAt = (v: string | undefined) => {
+  const d = v ? new Date(v) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+};
+
 /** Producten bekijken en kopen. */
 export const shopRoutes: FastifyPluginAsync = async (app) => {
   app.get('/products', async () => {
@@ -26,9 +31,11 @@ export const shopRoutes: FastifyPluginAsync = async (app) => {
       const product = await prisma.product.findFirst({ where: { id: request.body.product_id, is_active: true } });
       if (!product) return problem(reply, 404, 'Product niet gevonden.');
       if (product.type === 'free') return validationProblem(reply, [{ field: 'product_id', message: 'Een gratis product hoef je niet af te rekenen.' }]);
+      if (request.body.waive_withdrawal !== true)
+        return validationProblem(reply, [{ field: 'waive_withdrawal', message: 'Bevestig dat je directe toegang wilt en daarmee afziet van je bedenktijd.' }]);
       if (!app.stripe) return problem(reply, 503, 'Betalen is nog niet ingesteld.');
       const user = await prisma.user.findUniqueOrThrow({ where: { id: request.currentUser.id } });
-      const metadata = { user_id: user.id, product_id: product.id };
+      const metadata = { user_id: user.id, product_id: product.id, withdrawal_waived_at: new Date().toISOString() };
       const session = await app.stripe.createCheckoutSession({
         mode: product.type === 'subscription' ? 'subscription' : 'payment',
         productName: product.name,
@@ -96,6 +103,7 @@ export const stripeWebhookRoutes: FastifyPluginAsync = async (app) => {
           user_id: userId, product_id: product.id, product_name: product.name,
           amount_excl_vat_cents: excl, vat_cents: vat, amount_incl_vat_cents: total, vat_percent: product.vat_percent,
           paid_at: paidAt, period_end: periodEnd, stripe_checkout_session_id: s.id,
+          withdrawal_waived_at: waivedAt(s.metadata?.withdrawal_waived_at),
         },
       });
       await grantProduct(tx, userId, product, 'order', o.id, periodEnd);
@@ -129,6 +137,7 @@ export const stripeWebhookRoutes: FastifyPluginAsync = async (app) => {
           user_id: userId, product_id: product.id, product_name: product.name,
           amount_excl_vat_cents: excl, vat_cents: vat, amount_incl_vat_cents: total, vat_percent: product.vat_percent,
           paid_at: new Date(paidAtSec * 1000), period_end: periodEnd, stripe_invoice_id: inv.id, stripe_subscription_id: subscriptionId,
+          withdrawal_waived_at: waivedAt(meta.withdrawal_waived_at),
         },
       });
       // Een paar dagen speling zodat een late verlenging de toegang niet onderbreekt.

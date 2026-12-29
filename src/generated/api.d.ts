@@ -2158,6 +2158,13 @@ export interface components {
              * @example https://deltablueprint.nl/aanbod
              */
             cancel_url: string;
+            /**
+             * @description De klant stemt in met directe toegang en erkent dat hij daarmee zijn bedenktijd van 14 dagen
+             *     verliest (digitale inhoud). Verplicht true bij een betaald product; anders 422. Wordt met tijdstip
+             *     bij de bestelling bewaard.
+             * @example true
+             */
+            waive_withdrawal?: boolean;
         };
         CheckoutSession: {
             /** @example cs_test_a1b2c3 */
@@ -2225,6 +2232,11 @@ export interface components {
             period_end: string | null;
             stripe_checkout_session_id?: string | null;
             stripe_invoice_id?: string | null;
+            /**
+             * Format: date-time
+             * @description Wanneer de klant afstand deed van de bedenktijd (bij het afrekenen).
+             */
+            withdrawal_waived_at?: string | null;
             jortt_status: components["schemas"]["JorttStatus"];
             /** Format: uuid */
             jortt_invoice_id: string | null;
