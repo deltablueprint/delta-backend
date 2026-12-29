@@ -1,4 +1,4 @@
-import type { EnrollmentSource, EnrollmentTargetType, Order, Prisma, Product, ProductGrant } from '@prisma/client';
+import type { EnrollmentSource, EnrollmentTargetType, Order, PaymentPlan, Prisma, Product, ProductGrant } from '@prisma/client';
 import type { FastifyBaseLogger } from 'fastify';
 import { prisma } from '../../db.js';
 import type { JorttClient } from './jortt.js';
@@ -7,6 +7,26 @@ type Tx = Prisma.TransactionClient;
 type ProductWithGrants = Product & { grants: ProductGrant[] };
 
 export const inclVat = (exclCents: number, vatPercent: number) => Math.round((exclCents * (100 + vatPercent)) / 100);
+
+export const PLAN_INSTALLMENTS: Record<PaymentPlan, 1 | 4 | 12> = { year: 1, quarter: 4, month: 12 };
+
+/** Kan dit product per kwartaal of per maand betaald worden? Alleen een jaarabonnement. */
+export const allowsInstallments = (p: Pick<Product, 'type' | 'billing_interval' | 'installments_allowed'>) =>
+  p.installments_allowed && p.type === 'subscription' && p.billing_interval === 'year';
+
+/** Bedrag per termijn (incl. btw): de jaarprijs gedeeld door het aantal termijnen, afgerond op centen. */
+export function installmentAmount(p: Pick<Product, 'price_cents' | 'vat_percent'>, plan: PaymentPlan) {
+  return Math.round(inclVat(p.price_cents, p.vat_percent) / PLAN_INSTALLMENTS[plan]);
+}
+
+/** De betaalkeuzes van een product, voor het contract. */
+export function paymentPlans(p: Pick<Product, 'type' | 'billing_interval' | 'installments_allowed' | 'price_cents' | 'vat_percent'>) {
+  if (!allowsInstallments(p)) return [];
+  return (['year', 'quarter', 'month'] as const).map((plan) => {
+    const amount = installmentAmount(p, plan);
+    return { plan, installments: PLAN_INSTALLMENTS[plan], amount_incl_vat_cents: amount, total_incl_vat_cents: amount * PLAN_INSTALLMENTS[plan], direct_debit: plan !== 'year' };
+  });
+}
 
 /** Splitst een betaald bedrag incl. btw in excl. en btw. */
 export function splitVat(inclCents: number, vatPercent: number) {
@@ -102,6 +122,7 @@ export function toOrder(o: Order & { user: { first_name: string; last_name: stri
     stripe_checkout_session_id: o.stripe_checkout_session_id,
     stripe_invoice_id: o.stripe_invoice_id,
     withdrawal_waived_at: o.withdrawal_waived_at?.toISOString() ?? null,
+    payment_plan: o.payment_plan,
     jortt_status: o.jortt_status,
     jortt_invoice_id: o.jortt_invoice_id,
     jortt_error: o.jortt_error,

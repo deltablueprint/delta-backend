@@ -107,11 +107,11 @@ const wave = await prisma.software.findUniqueOrThrow({ where: { code: 'wave-trad
 
 type ProductSeed = Omit<Prisma.ProductCreateInput, 'grants'> & { grants: { grant_type: 'course' | 'program' | 'tool'; grant_id: string }[] };
 const PRODUCTS: ProductSeed[] = [
-  { name: 'ETF Beleggen', description: '€1 per dag. Complete videocursus ETF beleggen, mindsetles in elke module en de maandelijkse nieuwsbrief.', type: 'subscription', billing_interval: 'year', price_cents: 36500, grants: [{ grant_type: 'course', grant_id: etf.id }] },
-  { name: 'Basis Optiebeleggen', description: 'Basiscursus optiebeleggen: maandelijks premie ontvangen als inkomen. Een jaar toegang.', type: 'one_time', access_days: 365, price_cents: 125000, grants: [{ grant_type: 'course', grant_id: basis.id }] },
-  { name: 'Optiebeleggen Insights', description: 'Uitgebreide cursus met al onze strategieën voor maandelijks inkomen. Een jaar toegang.', type: 'one_time', access_days: 365, price_cents: 250000, grants: [{ grant_type: 'course', grant_id: insights.id }] },
+  { name: 'ETF Beleggen', description: '€1 per dag. Complete videocursus ETF beleggen, mindsetles in elke module en de maandelijkse nieuwsbrief.', type: 'subscription', billing_interval: 'year', installments_allowed: true, price_cents: 36500, grants: [{ grant_type: 'course', grant_id: etf.id }] },
+  { name: 'Basis Optiebeleggen', description: 'Basiscursus optiebeleggen: maandelijks premie ontvangen als inkomen. Jaarabonnement.', type: 'subscription', billing_interval: 'year', installments_allowed: true, price_cents: 125000, grants: [{ grant_type: 'course', grant_id: basis.id }] },
+  { name: 'Optiebeleggen Insights', description: 'Uitgebreide cursus met al onze strategieën voor maandelijks inkomen. Jaarabonnement.', type: 'subscription', billing_interval: 'year', installments_allowed: true, price_cents: 250000, grants: [{ grant_type: 'course', grant_id: insights.id }] },
   { name: 'Wave Trade software', description: 'De software die wij ook in onze video’s gebruiken: marktklimaat, screeners, opties-activiteit en posities.', type: 'subscription', billing_interval: 'month', price_cents: 7500, grants: [{ grant_type: 'tool', grant_id: wave.id }] },
-  { name: 'Delta All-In', description: 'Een jaar lang alles: alle cursussen, 1-op-1 begeleiding, community-dagen en Wave Trade. Nooit extra kosten.', type: 'subscription', billing_interval: 'year', price_cents: 450000, grants: [{ grant_type: 'program', grant_id: allIn.id }, { grant_type: 'tool', grant_id: wave.id }] },
+  { name: 'Delta All-In', description: 'Een jaar lang alles: alle cursussen, 1-op-1 begeleiding, community-dagen en Wave Trade. Nooit extra kosten.', type: 'subscription', billing_interval: 'year', installments_allowed: true, price_cents: 450000, grants: [{ grant_type: 'program', grant_id: allIn.id }, { grant_type: 'tool', grant_id: wave.id }] },
 ];
 
 for (const { grants, ...p } of PRODUCTS) {

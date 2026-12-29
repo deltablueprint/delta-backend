@@ -6,7 +6,7 @@ import { authenticate, requireRole } from '../lib/auth.js';
 import { enumParam, pageMeta, parsePaging, uuidParam, uuidPathParams, type PageQuery } from '../lib/listing.js';
 import { problem } from '../lib/problem.js';
 import { validateBody, validationProblem, type FieldError } from '../lib/validation.js';
-import { inclVat, syncOrderToJortt, toOrder } from '../lib/billing/orders.js';
+import { inclVat, paymentPlans, syncOrderToJortt, toOrder } from '../lib/billing/orders.js';
 
 type S = components['schemas'];
 
@@ -35,6 +35,8 @@ export async function toProduct(p: Product & { grants: ProductGrant[] }): Promis
     currency: 'EUR',
     billing_interval: p.billing_interval,
     access_days: p.access_days,
+    installments_allowed: p.installments_allowed,
+    payment_plans: paymentPlans(p),
     is_active: p.is_active,
     stripe_price_id: p.stripe_price_id,
     grants: p.grants.map((g) => ({
@@ -47,8 +49,10 @@ export async function toProduct(p: Product & { grants: ProductGrant[] }): Promis
 }
 
 /** Controleert de samenhang van type, interval en looptijd (de vorm komt uit het contract). */
-function productErrors(p: { type: string; billing_interval: string | null; access_days: number | null; price_cents: number }): FieldError[] {
+function productErrors(p: { type: string; billing_interval: string | null; access_days: number | null; price_cents: number; installments_allowed?: boolean }): FieldError[] {
   const e: FieldError[] = [];
+  if (p.installments_allowed && !(p.type === 'subscription' && p.billing_interval === 'year'))
+    e.push({ field: 'installments_allowed', message: 'Termijnen kan alleen bij een jaarabonnement.' });
   if (p.type === 'subscription' && !p.billing_interval) e.push({ field: 'billing_interval', message: 'Kies month of year voor een abonnement.' });
   if (p.type !== 'subscription' && p.billing_interval) e.push({ field: 'billing_interval', message: 'Alleen een abonnement heeft een interval.' });
   if (p.type !== 'one_time' && p.access_days) e.push({ field: 'access_days', message: 'Alleen een eenmalige aankoop heeft een looptijd in dagen.' });
@@ -97,6 +101,7 @@ export const adminSalesRoutes: FastifyPluginAsync = async (app) => {
       vat_percent: b.vat_percent ?? 21,
       billing_interval: b.billing_interval ?? null,
       access_days: b.access_days ?? null,
+      installments_allowed: b.installments_allowed ?? false,
       is_active: b.is_active ?? true,
       stripe_price_id: b.stripe_price_id ?? null,
     };
@@ -125,6 +130,7 @@ export const adminSalesRoutes: FastifyPluginAsync = async (app) => {
         billing_interval: b.billing_interval === undefined ? cur.billing_interval : b.billing_interval,
         access_days: b.access_days === undefined ? cur.access_days : b.access_days,
         price_cents: b.price_cents ?? cur.price_cents,
+        installments_allowed: b.installments_allowed ?? cur.installments_allowed,
       };
       const errs = productErrors(next);
       if (errs.length) return validationProblem(reply, errs);

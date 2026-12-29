@@ -149,6 +149,54 @@ describe('kopen', () => {
     expectContract(res, 'createCheckoutSession', 422);
   });
 
+  it('termijnen: kiezen per kwartaal of maand, met incasso, en na jaar 1 maandelijks verder', async () => {
+    const { course } = await createCourse({ status: 'published' });
+    const p = await product({ name: 'Basis Optiebeleggen', type: 'subscription', billing_interval: 'year', installments_allowed: true, price_cents: 125000 }, [{ grant_type: 'course', grant_id: course.id }]);
+    expect(p.payment_plans).toEqual([
+      { plan: 'year', installments: 1, amount_incl_vat_cents: 151250, total_incl_vat_cents: 151250, direct_debit: false },
+      { plan: 'quarter', installments: 4, amount_incl_vat_cents: 37813, total_incl_vat_cents: 151252, direct_debit: true },
+      { plan: 'month', installments: 12, amount_incl_vat_cents: 12604, total_incl_vat_cents: 151248, direct_debit: true },
+    ]);
+    const u = await createUser({ email: 'termijn@example.com' });
+    const tok = (await login(ctx.app, u.email)).access_token;
+    const buy = (plan: string) => ctx.app.inject({ method: 'POST', url: '/v1/checkout/sessions', headers: bearer(tok),
+      payload: { product_id: p.id, success_url: 'https://x.nl/bedankt', cancel_url: 'https://x.nl/aanbod', waive_withdrawal: true, embedded: true, payment_plan: plan } });
+    const res = expectContract(await buy('quarter'), 'createCheckoutSession', 201);
+    expect(res.client_secret).toBeTruthy();
+    expect(res.checkout_url).toBeNull();
+    expect(ctx.stripe.sessions[0]).toMatchObject({ mode: 'subscription', unitAmountInclVat: 37813, interval: 'month', intervalCount: 3, directDebit: true, embedded: true });
+    expect(ctx.stripe.sessions[0].metadata.payment_plan).toBe('quarter');
+    await buy('month');
+    expect(ctx.stripe.sessions[1]).toMatchObject({ unitAmountInclVat: 12604, interval: 'month', intervalCount: 1, directDebit: true });
+    await buy('year');
+    expect(ctx.stripe.sessions[2]).toMatchObject({ unitAmountInclVat: 151250, interval: 'year', directDebit: false });
+
+    ctx.stripe.schedules = [];
+    await webhook({ id: 'evt_c', object: 'event', type: 'checkout.session.completed',
+      data: { object: { id: 'cs_q', object: 'checkout.session', mode: 'subscription', subscription: 'sub_q', customer: 'cus_q', payment_status: 'paid', metadata: { user_id: u.id, product_id: p.id, payment_plan: 'quarter' } } } });
+    expect(ctx.stripe.schedules).toEqual([{ subscriptionId: 'sub_q', monthlyAmountInclVat: 12604 }]);
+
+    await webhook({ id: 'evt_i', object: 'event', type: 'invoice.paid',
+      data: { object: { id: 'in_q1', object: 'invoice', customer: 'cus_q', amount_paid: 37813, created: 1798000000, period_end: 1805776000, lines: { data: [{ period: { end: 1805776000 } }] },
+        parent: { subscription_details: { subscription: 'sub_q', metadata: { user_id: u.id, product_id: p.id, payment_plan: 'quarter' } } } } } });
+    const order = await prisma.order.findFirstOrThrow({ where: { stripe_invoice_id: 'in_q1' } });
+    expect(order).toMatchObject({ payment_plan: 'quarter', amount_incl_vat_cents: 37813 });
+    expect(await prisma.enrollment.count({ where: { user_id: u.id, target_id: course.id } })).toBe(1);
+  });
+
+  it('termijnen alleen bij een jaarabonnement dat het toestaat', async () => {
+    const bad = await ctx.app.inject({ method: 'POST', url: '/v1/admin/products', headers: bearer(admin),
+      payload: { name: 'X', type: 'subscription', billing_interval: 'month', installments_allowed: true, price_cents: 100 } });
+    expect(bad.statusCode).toBe(422);
+    const p = await product({ name: 'Jaar', type: 'subscription', billing_interval: 'year', price_cents: 10000 }, []);
+    expect(p.payment_plans).toEqual([]);
+    const u = await createUser({ email: 'j@example.com' });
+    const tok = (await login(ctx.app, u.email)).access_token;
+    const res = await ctx.app.inject({ method: 'POST', url: '/v1/checkout/sessions', headers: bearer(tok),
+      payload: { product_id: p.id, success_url: 'https://x.nl/b', cancel_url: 'https://x.nl/a', waive_withdrawal: true, payment_plan: 'month' } });
+    expect(res.statusCode).toBe(422);
+  });
+
   it('weigert een webhook zonder geldige handtekening', async () => {
     const res = await ctx.app.inject({ method: 'POST', url: '/v1/webhooks/stripe', headers: { 'content-type': 'application/json', 'stripe-signature': 't=1,v1=nep' }, payload: '{}' });
     expect(res.statusCode).toBe(400);

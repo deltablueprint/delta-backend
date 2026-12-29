@@ -598,8 +598,12 @@ export interface paths {
         put?: never;
         /**
          * Stripe Checkout starten voor een product
-         * @description Stuur de gebruiker door naar `checkout_url`. Na betaling maakt de webhook de inschrijvingen aan
-         *     voor alles wat het product ontsluit, en zet de factuur in Jortt. 503 als Stripe niet ingesteld is.
+         * @description Met `embedded: true` (aanbevolen) krijg je een `client_secret` terug: toon daarmee het betaalformulier
+         *     van Stripe in je eigen pagina (Stripe Embedded Checkout, publishable key in de frontend). Zonder
+         *     `embedded` krijg je een `checkout_url` om naar door te sturen.
+         *     Na betaling maakt de webhook de inschrijvingen aan voor alles wat het product ontsluit, en zet de
+         *     factuur in Jortt. Bij `payment_plan` quarter of month betaalt de klant de eerste termijn direct en
+         *     worden de volgende via SEPA-incasso afgeschreven. 503 als Stripe niet ingesteld is.
          */
         post: operations["createCheckoutSession"];
         delete?: never;
@@ -2088,6 +2092,34 @@ export interface components {
             /** Format: uuid */
             grant_id?: string | null;
         };
+        /**
+         * @description Hoe een jaarabonnement betaald wordt: in 1x, in 4 termijnen per kwartaal of in 12 termijnen per maand.
+         *     Kwartaal en maand gaan via automatische incasso. De klant zit 1 jaar vast; daarna loopt het abonnement
+         *     per maand door en is het maandelijks opzegbaar.
+         * @example month
+         * @enum {string}
+         */
+        PaymentPlan: "year" | "quarter" | "month";
+        PaymentPlanOption: {
+            plan: components["schemas"]["PaymentPlan"];
+            /**
+             * @description Aantal betalingen in het eerste jaar.
+             * @enum {integer}
+             */
+            installments: 1 | 4 | 12;
+            /**
+             * @description Bedrag per termijn, incl. btw.
+             * @example 12604
+             */
+            amount_incl_vat_cents: number;
+            /**
+             * @description Totaal over het eerste jaar, incl. btw.
+             * @example 151248
+             */
+            total_incl_vat_cents: number;
+            /** @description De volgende termijnen worden automatisch geïncasseerd. */
+            direct_debit: boolean;
+        };
         Product: {
             /** Format: uuid */
             id: string;
@@ -2122,6 +2154,10 @@ export interface components {
              * @example 365
              */
             access_days: number | null;
+            /** @description Alleen bij een jaarabonnement. De klant mag ook per kwartaal of per maand betalen. */
+            installments_allowed: boolean;
+            /** @description De betaalkeuzes met bedragen. Leeg als het product geen keuze heeft. */
+            readonly payment_plans: components["schemas"]["PaymentPlanOption"][];
             /** @example true */
             is_active: boolean;
             /**
@@ -2142,6 +2178,7 @@ export interface components {
             currency?: "EUR";
             billing_interval?: components["schemas"]["BillingInterval"];
             access_days?: number | null;
+            installments_allowed?: boolean;
             is_active?: boolean;
             stripe_price_id?: string | null;
         };
@@ -2150,14 +2187,23 @@ export interface components {
             product_id: string;
             /**
              * Format: uri
-             * @example https://deltablueprint.nl/bedankt
+             * @description Waar de klant na betaling heen gaat. Bij embedded de terugkeer-url (na iDEAL of Bancontact).
+             * @example https://dashboard.deltablueprint.nl/bedankt
              */
             success_url: string;
             /**
              * Format: uri
-             * @example https://deltablueprint.nl/aanbod
+             * @description Alleen zonder embedded.
+             * @example https://dashboard.deltablueprint.nl/aanbod
              */
             cancel_url: string;
+            /**
+             * @description Betaalformulier in de eigen pagina (client_secret) in plaats van een doorverwijzing.
+             * @example true
+             */
+            embedded?: boolean;
+            /** @description Standaard year. quarter en month alleen als het product installments_allowed heeft; anders 422. */
+            payment_plan?: components["schemas"]["PaymentPlan"];
             /**
              * @description De klant stemt in met directe toegang en erkent dat hij daarmee zijn bedenktijd van 14 dagen
              *     verliest (digitale inhoud). Verplicht true bij een betaald product; anders 422. Wordt met tijdstip
@@ -2171,9 +2217,15 @@ export interface components {
             session_id: string;
             /**
              * Format: uri
+             * @description Alleen zonder embedded.
              * @example https://checkout.stripe.com/c/pay/cs_test_a1b2c3
              */
-            checkout_url: string;
+            checkout_url: string | null;
+            /**
+             * @description Alleen bij embedded; voor Stripe Embedded Checkout in de frontend.
+             * @example cs_test_a1b2c3_secret_x
+             */
+            client_secret: string | null;
         };
         Software: {
             /** Format: uuid */
@@ -2237,6 +2289,8 @@ export interface components {
              * @description Wanneer de klant afstand deed van de bedenktijd (bij het afrekenen).
              */
             withdrawal_waived_at?: string | null;
+            /** @description Hoe de klant betaalt (bij een jaarabonnement). */
+            payment_plan?: components["schemas"]["PaymentPlan"] | null;
             jortt_status: components["schemas"]["JorttStatus"];
             /** Format: uuid */
             jortt_invoice_id: string | null;

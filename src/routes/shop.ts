@@ -5,12 +5,16 @@ import { prisma } from '../db.js';
 import { authenticate } from '../lib/auth.js';
 import { problem } from '../lib/problem.js';
 import { validateBody, validationProblem } from '../lib/validation.js';
-import { grantProduct, inclVat, splitVat, syncOrderToJortt } from '../lib/billing/orders.js';
+import type { PaymentPlan } from '@prisma/client';
+import { allowsInstallments, grantProduct, inclVat, installmentAmount, splitVat, syncOrderToJortt } from '../lib/billing/orders.js';
 import { productInclude, toProduct } from './admin-sales.js';
 
 type S = components['schemas'];
 
 const DAY = 86_400_000;
+
+const PLANS: PaymentPlan[] = ['year', 'quarter', 'month'];
+const planOf = (v: string | undefined): PaymentPlan | null => (PLANS.includes(v as PaymentPlan) ? (v as PaymentPlan) : null);
 
 const waivedAt = (v: string | undefined) => {
   const d = v ? new Date(v) : null;
@@ -33,23 +37,32 @@ export const shopRoutes: FastifyPluginAsync = async (app) => {
       if (product.type === 'free') return validationProblem(reply, [{ field: 'product_id', message: 'Een gratis product hoef je niet af te rekenen.' }]);
       if (request.body.waive_withdrawal !== true)
         return validationProblem(reply, [{ field: 'waive_withdrawal', message: 'Bevestig dat je directe toegang wilt en daarmee afziet van je bedenktijd.' }]);
+      const plan: PaymentPlan = request.body.payment_plan ?? 'year';
+      const installments = allowsInstallments(product);
+      if (plan !== 'year' && !installments)
+        return validationProblem(reply, [{ field: 'payment_plan', message: 'Dit product kun je alleen in 1x betalen.' }]);
       if (!app.stripe) return problem(reply, 503, 'Betalen is nog niet ingesteld.');
       const user = await prisma.user.findUniqueOrThrow({ where: { id: request.currentUser.id } });
-      const metadata = { user_id: user.id, product_id: product.id, withdrawal_waived_at: new Date().toISOString() };
+      const metadata: Record<string, string> = { user_id: user.id, product_id: product.id, withdrawal_waived_at: new Date().toISOString() };
+      if (installments) metadata.payment_plan = plan;
       const session = await app.stripe.createCheckoutSession({
         mode: product.type === 'subscription' ? 'subscription' : 'payment',
         productName: product.name,
         description: product.description,
-        unitAmountInclVat: inclVat(product.price_cents, product.vat_percent),
-        interval: product.billing_interval,
-        stripePriceId: product.stripe_price_id,
+        unitAmountInclVat: installments ? installmentAmount(product, plan) : inclVat(product.price_cents, product.vat_percent),
+        interval: plan === 'year' ? product.billing_interval : 'month',
+        intervalCount: plan === 'quarter' ? 3 : 1,
+        directDebit: plan !== 'year',
+        embedded: request.body.embedded === true,
+        // Een vaste Stripe-prijs geldt alleen voor betalen in 1x.
+        stripePriceId: plan === 'year' ? product.stripe_price_id : null,
         customerId: user.stripe_customer_id,
         customerEmail: user.email,
         successUrl: request.body.success_url,
         cancelUrl: request.body.cancel_url,
         metadata,
       });
-      return reply.code(201).send({ session_id: session.id, checkout_url: session.url });
+      return reply.code(201).send({ session_id: session.id, checkout_url: session.url, client_secret: session.clientSecret });
     },
   );
 };
@@ -70,7 +83,11 @@ export const stripeWebhookRoutes: FastifyPluginAsync = async (app) => {
     if (!event) return problem(reply, 400, 'Ongeldige handtekening.');
 
     let orderId: string | null = null;
-    if (event.type === 'checkout.session.completed') orderId = await onCheckoutCompleted(event.data.object as Stripe.Checkout.Session);
+    if (event.type === 'checkout.session.completed') {
+      const s = event.data.object as Stripe.Checkout.Session;
+      orderId = await onCheckoutCompleted(s);
+      await scheduleMonthlyRenewal(s);
+    }
     else if (event.type === 'invoice.paid') orderId = await onInvoicePaid(event.data.object as Stripe.Invoice);
     else request.log.debug({ type: event.type }, 'stripe-event genegeerd');
 
@@ -82,6 +99,20 @@ export const stripeWebhookRoutes: FastifyPluginAsync = async (app) => {
     const id = typeof customer === 'string' ? customer : (customer as { id?: string } | null)?.id;
     if (!id) return;
     await prisma.user.updateMany({ where: { id: userId, stripe_customer_id: null }, data: { stripe_customer_id: id } });
+  }
+
+  /** Bij betalen in 1x of per kwartaal: na het eerste jaar maandelijks verder (per maand loopt al maandelijks). */
+  async function scheduleMonthlyRenewal(s: Stripe.Checkout.Session) {
+    const plan = planOf(s.metadata?.payment_plan);
+    const subId = typeof s.subscription === 'string' ? s.subscription : s.subscription?.id;
+    if (s.mode !== 'subscription' || !subId || (plan !== 'year' && plan !== 'quarter') || !s.metadata?.product_id) return;
+    const product = await prisma.product.findUnique({ where: { id: s.metadata.product_id } });
+    if (!product) return;
+    try {
+      await app.stripe!.monthlyAfterFirstYear(subId, installmentAmount(product, 'month'));
+    } catch (err) {
+      app.log.error({ err, subscription: subId }, 'maandelijkse verlenging na jaar 1 instellen mislukt');
+    }
   }
 
   async function onCheckoutCompleted(s: Stripe.Checkout.Session): Promise<string | null> {
@@ -137,7 +168,7 @@ export const stripeWebhookRoutes: FastifyPluginAsync = async (app) => {
           user_id: userId, product_id: product.id, product_name: product.name,
           amount_excl_vat_cents: excl, vat_cents: vat, amount_incl_vat_cents: total, vat_percent: product.vat_percent,
           paid_at: new Date(paidAtSec * 1000), period_end: periodEnd, stripe_invoice_id: inv.id, stripe_subscription_id: subscriptionId,
-          withdrawal_waived_at: waivedAt(meta.withdrawal_waived_at),
+          withdrawal_waived_at: waivedAt(meta.withdrawal_waived_at), payment_plan: planOf(meta.payment_plan),
         },
       });
       // Een paar dagen speling zodat een late verlenging de toegang niet onderbreekt.

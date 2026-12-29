@@ -271,6 +271,12 @@ Zonder `GOOGLE_CLIENT_ID` geeft `/auth/google` een `501`; de frontend toont dan 
 - **Jortt:** na elke betaling maakt de backend in Jortt de klant aan (eerste keer) en een factuur met `already_paid`, en verstuurt die. Mislukt dat, dan staat de bestelling op `jortt_status: failed` met de fout; `POST /admin/orders/{id}/jortt` probeert opnieuw. De toegang hangt daar niet van af.
 - **Proefaanbod** uit het commerciële voorstel: `npm run seed:proef` (in productie `node dist/cli/seed-proef.js`). Drie cursussen met een lege proefstructuur, het leertraject Delta All-In en vijf producten. Opnieuw draaien slaat bestaande over.
 
+### Betalen per jaar, kwartaal of maand
+
+Een jaarabonnement met `installments_allowed` mag de klant ook per kwartaal (4 termijnen) of per maand (12 termijnen) betalen, voor hetzelfde totaal. Kwartaal en maand gaan via automatische incasso: de klant betaalt de eerste termijn met iDEAL, Bancontact of SEPA en Stripe zet daarmee een incassomachtiging op. Na het eerste jaar loopt elk abonnement per maand door (maandelijks opzegbaar); bij jaar en kwartaal zet de webhook daarvoor een subscription schedule op het abonnement. Zet SEPA Direct Debit, iDEAL en Bancontact aan in Stripe.
+
+Met `embedded: true` geeft `POST /checkout/sessions` een `client_secret` terug voor Stripe Embedded Checkout: het betaalformulier staat dan in de eigen pagina.
+
 ## Online zetten (api.deltablueprint.nl)
 
 Voorstel: frontend op `deltablueprint.nl`, API op het subdomein **`api.deltablueprint.nl`**. De API laat standaard `https://deltablueprint.nl` en `https://www.deltablueprint.nl` toe via CORS (`CORS_ORIGINS`).
